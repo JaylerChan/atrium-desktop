@@ -53,6 +53,7 @@ public sealed partial class MainWindow
             ? Loc.T("The chosen display is disconnected; the primary is used and the choice returns when it reconnects.") : "";
         MainDisplays.FallbackText.Visibility = MainDisplays.FallbackText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateWidthSliderRange();
+        if (_page == SettingsPageId.WindowEnhance) MainWindowEnhance.RefreshFromCore();
         _loading = loading;
     }
 

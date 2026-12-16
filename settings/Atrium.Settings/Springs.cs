@@ -161,9 +161,28 @@ public sealed partial class SegmentTrack : Grid
     {
         if (!_ready || _ticking) return;
         var on = Children.OfType<RadioButton>().FirstOrDefault(r => r.IsChecked == true);
-        if (on == null || on.ActualWidth <= 0) return;
+        if (on == null)
+        {
+            _at = null;
+            _pill.Opacity = 0;
+            return;
+        }
+        if (on.ActualWidth <= 0) return;
         double x = on.TransformToVisual(this).TransformPoint(default).X - Padding.Left;
         if (on != _at || Math.Abs(x - _x) > 0.5 || Math.Abs(on.ActualWidth - _w) > 0.5 || _pill.Opacity < 0.5) MoveTo(on, false);
+    }
+
+    public void ClearSelection()
+    {
+        if (_ticking)
+        {
+            CompositionTarget.Rendering -= Tick;
+            _ticking = false;
+        }
+        _at = null;
+        _pill.Opacity = 0;
+        foreach (var rb in Children.OfType<RadioButton>())
+            if (rb.IsChecked == true) rb.IsChecked = false;
     }
 
     private void Setup()

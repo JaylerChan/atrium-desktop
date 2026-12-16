@@ -145,10 +145,14 @@ void StageManager::Rebuild(bool keepAnchor)
     };
     if (!sameSlot(pressed_))
         pressed_ = -1;
-    if (!sameSlot(closeHot_))
-        closeHot_ = -1;
-    if (!sameSlot(closePressed_))
-        closePressed_ = -1;
+    if (!sameSlot(cardBtnHotIdx_)) {
+        cardBtnHotIdx_ = -1;
+        cardBtnHotKind_ = CardBtnKind::None;
+    }
+    if (!sameSlot(cardBtnPressedIdx_)) {
+        cardBtnPressedIdx_ = -1;
+        cardBtnPressedKind_ = CardBtnKind::None;
+    }
     const bool visible = shown_ && surface_.Visible();
     // A set keeps its card (where it is, how far it is hovered).
     for (Entry& e : next) {
@@ -373,7 +377,9 @@ bool StageManager::WatchActive(ULONGLONG now) const
 {
     if (dragWindow_ != nullptr || !flights_.empty() || !leaving_.empty() || lastStep_ != 0)
         return true;
-    if (peek_ || edgeSince_ != 0 || inside_ || pressed_ >= 0 || closePressed_ >= 0)
+    if (!pendingFreezes_.empty() || edgeShelveZone_ != EdgeShelveZone::None || edgeGlowAlpha_ > 0.004f)
+        return true;
+    if (peek_ || edgeSince_ != 0 || inside_ || pressed_ >= 0 || cardBtnPressedIdx_ >= 0)
         return true;
     if ((desktopStow_.desktopSince != 0 && !desktopStow_.onDesktop) || desktopStow_.buttonDown)
         return true;
@@ -438,6 +444,7 @@ void StageManager::Watch()
     const bool dragging = (GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000) != 0;
     // A click on the desktop clears the stage, while pressing to drag a desktop file must not.
     if (enabled_) {
+        ProcessPendingFreezes(now);
         HWND fg = GetForegroundWindow();
         wchar_t cls[16] = {};
         const bool rawDesktop = fg && GetClassNameW(fg, cls, 16) && (!wcscmp(cls, L"Progman") || !wcscmp(cls, L"WorkerW"));
@@ -460,17 +467,19 @@ void StageManager::Watch()
         }
         KeepPicture();
     }
+    if (dragWindow_)
+        StepDrag(p);
     if (!enabled_ || entries_.empty()) {
         peek_ = false;
         edgeSince_ = 0;
-        StepDrag(POINT{});
+        if (!dragWindow_)
+            StepDrag(POINT{});
         if (leaving_.empty())
             Hide();
         SyncWatchTimer(now);
         return;
     }
     UpdateAutoHidePeek(p, dragging, now);
-    StepDrag(p);
     SyncWatchTimer(now);
 }
 
@@ -486,7 +495,8 @@ void StageManager::Show()
     revealFrom_ = visible ? Reveal(0, now) : 0.f; // turning back on its way in
     revealStart_ = now;
     shown_ = true;
-    closeHot_ = closePressed_ = -1;
+    cardBtnHotIdx_ = cardBtnPressedIdx_ = -1;
+    cardBtnHotKind_ = cardBtnPressedKind_ = CardBtnKind::None;
     if (!visible) {
         hover_ = pressed_ = dragHover_ = -1;
         leaving_.clear();
@@ -512,7 +522,8 @@ void StageManager::Hide()
         return;
     const double now = ClockMs();
     revealFrom_ = Reveal(0, now), revealStart_ = now, shown_ = false, inside_ = false;
-    hover_ = pressed_ = dragHover_ = closeHot_ = closePressed_ = -1;
+    hover_ = pressed_ = dragHover_ = cardBtnHotIdx_ = cardBtnPressedIdx_ = -1;
+    cardBtnHotKind_ = cardBtnPressedKind_ = CardBtnKind::None;
     surface_.Invalidate(); // the cards slide back into the edge; then the window goes
     SyncWatchTimer(GetTickCount64());
 }

@@ -13,6 +13,7 @@
 
 #include <windows.h>
 #include <dwrite.h>
+#include <ole2.h>
 #include <winrt/base.h>
 
 #include <functional>
@@ -22,16 +23,25 @@
 
 namespace atrium {
 
+inline constexpr wchar_t kStackFolderDropPrefix[] = L"#stack-folder:";
+
 class FolderStackPopup {
 public:
     FolderStackPopup(HINSTANCE instance, FolderStackModel& model);
+    ~FolderStackPopup();
 
     // entry: the stack's entry on the bar (screen px); bar: the bar's glass.
     void Open(RECT entry, RECT bar);
+    void OpenForDrag(RECT entry, RECT bar);
     void Close();
     bool Visible() const { return surface_.Visible(); }
     ULONGLONG LastClosed() const { return lastClosed_; }
     void Refresh(); // the model read the folders again (names, icons)
+    RECT DropRect() const;
+    bool ContainsDropPoint(POINT screen) const;
+    bool ApplyFileDragOver(POINT screen, std::wstring& keyOut);
+    void ApplyFileDragLeave();
+    void ApplyDropFiles(const std::wstring& key, const std::vector<std::wstring>& files);
     // The settings folderStackLayout and folderStackMax.
     void SetOptions(bool fan, size_t maxVisible)
     {
@@ -44,9 +54,10 @@ public:
         surface_.SetRadius(dip);
     }
     std::function<void()> onManageFolders; // the empty stack's button: the settings page
+    std::function<void()> onDropLayoutChanged;
 
 private:
-    void Place(bool show);
+    void Place(bool show, bool activate = true);
     void Paint(Canvas& c);
     void PaintFan(Canvas& c);
     void PaintColumn(Canvas& c);
@@ -73,9 +84,13 @@ private:
     int hover_ = -1, pressed_ = -1, sel_ = -1;
     bool tracking_ = false;
     bool closing_ = false;
+    bool dragOpened_ = false;
+    int dragReleaseTicks_ = 0;
     double openedMs_ = 0, closedMs_ = 0;
     ULONGLONG lastClosed_ = 0;
     std::map<int, motion::Follow> hoverAnim_;
+    bool oleReady_ = false;
+    winrt::com_ptr<IDropTarget> dropTarget_;
 };
 
 } // namespace atrium

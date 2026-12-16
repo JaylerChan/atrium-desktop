@@ -256,11 +256,12 @@ void PaintWeatherFace(Canvas& c, WidgetSize size, const WidgetWorld& world, cons
     c.Text(WeatherCondition(w.code), D2D1::RectF(fw / 2, 40, fw - pad, 58), 13, p.text, DWRITE_FONT_WEIGHT_SEMI_BOLD, 2);
     c.Text(range, D2D1::RectF(fw / 2 - 20, 58, fw - pad, 76), 12.5f, p.text, DWRITE_FONT_WEIGHT_SEMI_BOLD, 2);
     // The next hours.
-    const float hy = size == WidgetSize::Large ? 92.f : 90.f;
-    if (size == WidgetSize::Large)
+    const bool big = size != WidgetSize::Small && size != WidgetSize::Medium;
+    const float hy = big ? 92.f : 90.f;
+    if (big)
         c.Line(pad, hy - 6, fw - pad, hy - 6, p.track);
     PaintWeatherHourly(c, w, p, fw, pad, hy, ink);
-    if (size != WidgetSize::Large)
+    if (!big)
         return;
     // The next days: each one's low, its span on the week's scale, its high.
     const float top = hy + 76;

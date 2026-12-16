@@ -39,6 +39,12 @@ public:
     // The settings as applied; radius: the popups' corner (the bar's, as the other popups get it).
     void Apply(const Settings& s, float radius);
     void ConfigureBar(Bar& bar);
+    void OpenStackForDrag(Bar& bar, RECT entry);
+    RECT StackDropRect() const { return stacks_.DropRect(); }
+    bool StackDropContains(POINT screen) const { return stacks_.ContainsDropPoint(screen); }
+    bool ApplyStackFileDragOver(POINT screen, std::wstring& keyOut) { return stacks_.ApplyFileDragOver(screen, keyOut); }
+    void ApplyStackFileDragLeave() { stacks_.ApplyFileDragLeave(); }
+    void ApplyStackDropFiles(const std::wstring& key, const std::vector<std::wstring>& files) { stacks_.ApplyDropFiles(key, files); }
     void OnBarRetiring(const Bar* bar);
     void OnCatalogChanged(bool listChanged = true);
     void ClosePopups();
@@ -46,7 +52,10 @@ public:
     void Shutdown(); // before the bars go: the media watcher's thread ends
 
     std::function<void()> onPanelsChanged;                   // a popup opened (the notification cards step aside)
+    std::function<void()> onStackDropLayoutChanged;          // folder stack drop popup opened or closed
     std::function<void(const wchar_t* page)> onOpenSettings; // the empty stack's button
+    std::function<void(const MediaSnapshot&)> onMediaChanged;
+    void ControlMedia(MediaCommand cmd);
     // Launchpad chooses apps for another list (Launchpad::Pick), on the display under the pointer.
     void PickApps(std::wstring title, const std::vector<std::wstring>& chosen, Launchpad::PickDone done);
     void SetAppMenu(decltype(Launchpad::onAppMenu) menu, GlassMenu* popup = nullptr)
@@ -75,7 +84,7 @@ private:
     FolderStackPopup stacks_;
     std::unique_ptr<MediaSessionWatcher> media_;
     MediaSnapshot last_;
-    bool musicOn_ = false, musicShown_ = false, stacksOn_ = false, launchpadOn_ = false;
+    bool musicOn_ = false, islandMedia_ = false, musicShown_ = false, stacksOn_ = false, launchpadOn_ = false;
     bool liveRhythm_ = false, stacksCached_ = false;
     std::optional<bool> samplingActive_;
     std::vector<std::wstring> lastFolderStacks_;

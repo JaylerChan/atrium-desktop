@@ -317,20 +317,20 @@ internal sealed partial class CoreClient : IDisposable
         if (coreStopped) { _connectionLost = false; ConnectionError = null; }
     }
 
-    private async Task<JsonNode?> RequestAsync(JsonObject request)
+    private async Task<JsonNode?> RequestAsync(JsonObject request, int timeoutSeconds = 5)
     {
         var pipe = _pipe;
         var connection = _connection;
         if (pipe is not { IsConnected: true } || connection == null || _lifetime.IsCancellationRequested) return null;
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(connection.Token, _lifetime.Token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(5)); // includes queueing, writing and the reply
         bool entered = false;
         try
         {
-            await _io.WaitAsync(deadline.Token);
+            using var waitLinked = CancellationTokenSource.CreateLinkedTokenSource(connection.Token, _lifetime.Token);
+            await _io.WaitAsync(waitLinked.Token);
             entered = true;
-            deadline.Token.ThrowIfCancellationRequested();
-            if (!ReferenceEquals(pipe, _pipe)) return null;
+            if (!ReferenceEquals(pipe, _pipe) || pipe is not { IsConnected: true }) return null;
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(connection.Token, _lifetime.Token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
             byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(request);
             await pipe.WriteAsync(bytes, deadline.Token);
             await pipe.FlushAsync(deadline.Token);
@@ -338,7 +338,7 @@ internal sealed partial class CoreClient : IDisposable
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException or JsonException or OperationCanceledException)
         {
-            if (ReferenceEquals(pipe, _pipe))
+            if (entered && ReferenceEquals(pipe, _pipe))
             {
                 _connectionLost = true;
                 ConnectionError = Loc.T("The core did not respond or the connection was lost; the running state is not confirmed.");
@@ -553,6 +553,246 @@ internal sealed partial class CoreClient : IDisposable
     public async Task<bool> QuitCoreAsync() =>
         (await RequestAsync(new JsonObject { ["op"] = "quit" }))?["op"]?.GetValue<string>() == "ok";
 
+    public Task<JsonNode?> GetCliModelsAsync(bool force = false) =>
+        RequestAsync(new JsonObject { ["op"] = "cli-models", ["force"] = force }, timeoutSeconds: 30);
+
+    public async Task<bool> OpenTranslateAsync() =>
+        (await RequestAsync(new JsonObject { ["op"] = "open-translate" }))?["op"]?.GetValue<string>() == "ok";
+
+    public async Task<bool> OpenClipboardAsync() =>
+        (await RequestAsync(new JsonObject { ["op"] = "open-clipboard" }))?["op"]?.GetValue<string>() == "ok";
+
+    public async Task<bool> OpenScreenshotAsync() =>
+        (await RequestAsync(new JsonObject { ["op"] = "open-screenshot" }))?["op"]?.GetValue<string>() == "ok";
+
+    public async Task<bool> OpenWorkspaceAsync() =>
+        (await RequestAsync(new JsonObject { ["op"] = "open-workspace" }))?["op"]?.GetValue<string>() == "ok";
+
+    public Task<JsonNode?> GetAgentStatusAsync() =>
+        RequestAsync(new JsonObject { ["op"] = "agent-status" });
+
+    public Task<JsonNode?> SetAgentHooksAsync(string tool, bool install) =>
+        RequestAsync(new JsonObject { ["op"] = "agent-hooks", ["tool"] = tool, ["install"] = install });
+
+    public Task<JsonNode?> GetMailAccountsAsync() =>
+        RequestAsync(new JsonObject { ["op"] = "mail-list" });
+
+    public Task<JsonNode?> SyncMailAsync() =>
+        RequestAsync(new JsonObject { ["op"] = "mail-sync" });
+
+    public Task<JsonNode?> DeleteMailAccountAsync(string id) =>
+        RequestAsync(new JsonObject { ["op"] = "mail-delete", ["id"] = id });
+
+    public Task<JsonNode?> SaveMailAccountAsync(JsonObject account)
+    {
+        account["op"] = "mail-save";
+        return RequestAsync(account, timeoutSeconds: 15);
+    }
+
+    public Task<JsonNode?> TestMailAccountAsync(JsonObject account)
+    {
+        account["op"] = "mail-test";
+        return RequestAsync(account, timeoutSeconds: 15);
+    }
+
+    public Task<JsonNode?> GetWindowEnhanceConfigAsync() =>
+        RequestAsync(new JsonObject { ["op"] = "cw-get-config" });
+
+    public Task<JsonNode?> SaveWindowEnhanceConfigAsync(JsonObject config) =>
+        RequestAsync(new JsonObject { ["op"] = "cw-save-config", ["config"] = config.DeepClone() });
+
+    public Task<JsonNode?> CaptureWindowLayoutAsync(string name, string hotkey) =>
+        RequestAsync(new JsonObject { ["op"] = "cw-layout-capture", ["name"] = name, ["hotkey"] = hotkey }, timeoutSeconds: 15);
+
+    public Task<JsonNode?> RestoreWindowLayoutAsync(string id) =>
+        RequestAsync(new JsonObject { ["op"] = "cw-layout-restore", ["id"] = id });
+
+    public Task<JsonNode?> DeleteWindowLayoutAsync(string id) =>
+        RequestAsync(new JsonObject { ["op"] = "cw-layout-delete", ["id"] = id });
+
+    public Task<JsonNode?> RestoreAllEdgeHiddenAsync() =>
+        RequestAsync(new JsonObject { ["op"] = "cw-edge-restore-all" });
+
+    public Task<JsonNode?> UnpinAllWindowsAsync() =>
+        RequestAsync(new JsonObject { ["op"] = "cw-unpin-all" });
+
+    public Task<JsonNode?> StageFreezeListAsync() =>
+        RequestAsync(new JsonObject { ["op"] = "stage-freeze-list" });
+
+    public Task<JsonNode?> StageFreezeThawAsync(uint pid) =>
+        RequestAsync(new JsonObject { ["op"] = "stage-freeze-thaw", ["pid"] = pid });
+
+    public Task<JsonNode?> StageFreezeThawAllAsync() =>
+        RequestAsync(new JsonObject { ["op"] = "stage-freeze-thaw-all" });
+
+    public Task<JsonNode?> StageFreezeToggleBreathAsync(uint pid, bool autoBreath) =>
+        RequestAsync(new JsonObject { ["op"] = "stage-freeze-toggle-breath", ["pid"] = pid, ["autoBreath"] = autoBreath });
+
+    public Task<JsonNode?> GetMemCleanStatusAsync() =>
+        RequestAsync(new JsonObject { ["op"] = "memclean-status" });
+
+    public Task<JsonNode?> OpenMemCleanPanelAsync() =>
+        RequestAsync(new JsonObject { ["op"] = "memclean-open" });
+
+    public Task<JsonNode?> RunMemCleanAsync(bool deep) =>
+        RequestAsync(new JsonObject { ["op"] = "memclean-run", ["mode"] = deep ? "deep" : "smart" }, timeoutSeconds: 15);
+
+    public Task<JsonNode?> GetImeAssistantConfigAsync() =>
+        RequestAsync(new JsonObject { ["op"] = "ime-get-config" });
+
+    public Task<JsonNode?> SaveImeAssistantConfigAsync(JsonObject config) =>
+        RequestAsync(new JsonObject { ["op"] = "ime-save-config", ["config"] = config.DeepClone() });
+
+    public Task<JsonNode?> GetImeAssistantStatusAsync() =>
+        RequestAsync(new JsonObject { ["op"] = "ime-status" });
+
+    public Task<JsonNode?> ListImeAssetsAsync() =>
+        RequestAsync(new JsonObject { ["op"] = "ime-list-assets" });
+
+    public Task<JsonNode?> OpenImeAssetsDirAsync(string kind) =>
+        RequestAsync(new JsonObject { ["op"] = "ime-open-assets-dir", ["kind"] = kind });
+
+    public Task<JsonNode?> ToggleImePickerAsync() =>
+        RequestAsync(new JsonObject { ["op"] = "ime-toggle-picker" });
+
+    public Task<JsonNode?> ToggleImeDebugAsync() =>
+        RequestAsync(new JsonObject { ["op"] = "ime-toggle-debug" });
+
+    public Task<JsonNode?> ToggleImePauseAsync() =>
+        RequestAsync(new JsonObject { ["op"] = "ime-toggle-pause" });
+
+    public Task<JsonNode?> RevertImeCursorAsync() =>
+        RequestAsync(new JsonObject { ["op"] = "ime-revert-cursor" });
+
+    public Task<JsonNode?> TestImeStateAsync(string state) =>
+        RequestAsync(new JsonObject { ["op"] = "ime-test-state", ["state"] = state });
+
+    public Task<JsonNode?> ResetImeDefaultsAsync() =>
+        RequestAsync(new JsonObject { ["op"] = "ime-reset-defaults" });
+
+    public Task<JsonNode?> GetAiSummaryAsync(string period, string app) =>
+        RequestAsync(new JsonObject { ["op"] = "ai-summary", ["period"] = period, ["app"] = app });
+
+    public Task<JsonNode?> GetAiLogsAsync(int page, int pageSize, string app, string search, string period) =>
+        RequestAsync(new JsonObject
+        {
+            ["op"] = "ai-logs",
+            ["page"] = page,
+            ["pageSize"] = pageSize,
+            ["app"] = app,
+            ["search"] = search,
+            ["period"] = period,
+        });
+
+    public Task<JsonNode?> SyncAiUsageNowAsync(string period, string app) =>
+        RequestAsync(new JsonObject { ["op"] = "ai-sync-now", ["period"] = period, ["app"] = app }, timeoutSeconds: 15);
+
+    public Task<JsonNode?> RefreshAiQuotaAsync(string target) =>
+        RequestAsync(new JsonObject { ["op"] = "ai-quota-refresh", ["target"] = target }, timeoutSeconds: 20);
+
+    public Task<JsonNode?> SwitchClaudeProviderAsync(string id) =>
+        RequestAsync(new JsonObject { ["op"] = "ai-switch-provider", ["id"] = id });
+
+    public Task<JsonNode?> SaveAiUsageSettingsAsync(
+        string currency,
+        double exchangeRate,
+        string quotaDisplay,
+        bool? agyKeepaliveEnabled = null,
+        bool? cursorEstEnabled = null,
+        string? cursorEstCachePct = null)
+    {
+        var req = new JsonObject
+        {
+            ["op"] = "ai-save-settings",
+            ["currency"] = currency,
+            ["exchangeRate"] = exchangeRate,
+            ["quotaDisplay"] = quotaDisplay,
+        };
+        if (agyKeepaliveEnabled.HasValue)
+            req["agyKeepaliveEnabled"] = agyKeepaliveEnabled.Value;
+        if (cursorEstEnabled.HasValue)
+            req["cursorEstEnabled"] = cursorEstEnabled.Value;
+        if (cursorEstCachePct != null)
+            req["cursorEstCachePct"] = cursorEstCachePct;
+        return RequestAsync(req);
+    }
+
+    public Task<JsonNode?> SaveAiProviderBalanceAsync(JsonObject payload)
+    {
+        var req = (JsonObject)payload.DeepClone();
+        req["op"] = "ai-save-provider-balance";
+        return RequestAsync(req);
+    }
+
+    public Task<JsonNode?> ImportCcSwitchAsync() =>
+        RequestAsync(new JsonObject { ["op"] = "ai-import-ccswitch" }, timeoutSeconds: 20);
+
+    public Task<JsonNode?> ImportCursorCsvAsync(string filePath, bool deleteAfter = true) =>
+        RequestAsync(new JsonObject { ["op"] = "ai-import-cursor-csv", ["filePath"] = filePath, ["deleteAfter"] = deleteAfter }, timeoutSeconds: 30);
+
+    public Task<JsonNode?> ImportCursorCsvTextAsync(string csvText) =>
+        RequestAsync(new JsonObject { ["op"] = "ai-import-cursor-csv-text", ["csv"] = csvText }, timeoutSeconds: 45);
+
+    public Task<JsonNode?> SyncAiPricingAsync() =>
+        RequestAsync(new JsonObject { ["op"] = "ai-sync-pricing" }, timeoutSeconds: 35);
+
+    // QuickDrop: the peers the core found, the transfers it is running, and a push to one device.
+    public Task<JsonNode?> QuickDropPeersAsync() =>
+        RequestAsync(new JsonObject { ["op"] = "quick-drop-peers" }, timeoutSeconds: 6);
+
+    public Task<JsonNode?> QuickDropAnnounceAsync() =>
+        RequestAsync(new JsonObject { ["op"] = "quick-drop-announce" }, timeoutSeconds: 4);
+
+    public Task<JsonNode?> QuickDropTransfersAsync() =>
+        RequestAsync(new JsonObject { ["op"] = "quick-drop-transfers" }, timeoutSeconds: 6);
+
+    public Task<JsonNode?> QuickDropSendAsync(string target, IEnumerable<string> paths)
+    {
+        var list = new JsonArray();
+        foreach (string path in paths) list.Add(path);
+        return RequestAsync(new JsonObject { ["op"] = "quick-drop-send", ["target"] = target, ["paths"] = list }, timeoutSeconds: 20);
+    }
+
+    public Task<JsonNode?> QuickDropCancelAsync(string id) =>
+        RequestAsync(new JsonObject { ["op"] = "quick-drop-cancel", ["id"] = id }, timeoutSeconds: 6);
+
+    public async Task<(bool Ok, string? Error)> ExecuteWallpaperAsync(
+        string action,
+        string? sourcePath,
+        JsonObject? values,
+        bool muted,
+        bool spectrum,
+        string? musicFile = null)
+    {
+        var req = new JsonObject
+        {
+            ["op"] = "wallpaper-exec",
+            ["action"] = action,
+            ["muted"] = muted,
+            ["spectrum"] = spectrum,
+        };
+        if (!string.IsNullOrEmpty(sourcePath)) req["path"] = sourcePath;
+        if (values != null) req["values"] = values.DeepClone();
+        if (!string.IsNullOrEmpty(musicFile)) req["musicFile"] = musicFile;
+        var r = await RequestAsync(req, timeoutSeconds: 10);
+        if (r == null) return (false, Loc.T("Atrium is not running"));
+        if (r["op"]?.GetValue<string>() == "ok") return (true, null);
+        return (false, r["message"]?.GetValue<string>() ?? Loc.T("Could not start wallpaper host."));
+    }
+
+    public async Task<(bool Ok, string? Error)> ExecuteWallpaperMusicAsync(JsonObject cmd)
+    {
+        var req = new JsonObject
+        {
+            ["op"] = "wallpaper-music-cmd",
+            ["cmd"] = cmd.DeepClone(),
+        };
+        var r = await RequestAsync(req, timeoutSeconds: 6);
+        if (r == null) return (false, Loc.T("Atrium is not running"));
+        if (r["op"]?.GetValue<string>() == "ok") return (true, null);
+        return (false, r["message"]?.GetValue<string>() ?? Loc.T("Could not control wallpaper music."));
+    }
+
     // Puts a desktop widget in the first free place ("clock", "medium"); null on success.
     public async Task<string?> AddWidgetAsync(string kind, string size)
     {
@@ -702,7 +942,7 @@ internal sealed partial class CoreClient : IDisposable
             {
                 if (s.StartupMode == "task")
                 {
-                    CreateLogonTask(exe);
+                    CreateLogonTask(exe, s.StartupElevated);
                     run.DeleteValue("Atrium", throwOnMissingValue: false);
                 }
                 else
@@ -733,8 +973,8 @@ internal sealed partial class CoreClient : IDisposable
             if (com != null && Marshal.IsComObject(com)) Marshal.FinalReleaseComObject(com);
     }
 
-    // Create or update the standard-user Task Scheduler logon task for this install.
-    private static void CreateLogonTask(string exe)
+    // Create or update the Task Scheduler logon task for this install.
+    private static void CreateLogonTask(string exe, bool elevated)
     {
         if (!OperatingSystem.IsWindows()) return;
         string? sid = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value;
@@ -755,7 +995,7 @@ internal sealed partial class CoreClient : IDisposable
             principal = definition.Principal;
             principal.UserId = sid;
             principal.LogonType = 3; // TASK_LOGON_INTERACTIVE_TOKEN
-            principal.RunLevel = 0;  // TASK_RUNLEVEL_LUA
+            principal.RunLevel = elevated ? 1 : 0; // TASK_RUNLEVEL_HIGHEST : TASK_RUNLEVEL_LUA
             settings = definition.Settings;
             settings.DisallowStartIfOnBatteries = false;
             settings.StopIfGoingOnBatteries = false;
@@ -771,6 +1011,7 @@ internal sealed partial class CoreClient : IDisposable
             trigger = triggers.Create(9); // TASK_TRIGGER_LOGON
             trigger.UserId = sid;
             trigger.Enabled = true;
+            trigger.Delay = "PT3S";
             actions = definition.Actions;
             action = actions.Create(0); // TASK_ACTION_EXEC
             action.Path = exe;

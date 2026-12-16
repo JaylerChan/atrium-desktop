@@ -26,14 +26,17 @@ namespace atrium {
 
 namespace {
 
-// macOS's menu bar: 24 high, 13 text, titles 9 apart from their highlight's edge. Its symbols share one
-// visual size (about the text's): kGlyphPx for font symbols, the Wi-Fi fan kFanR high, the battery
-// kBatteryW wide; the kept apps' icons kAppPx, clear of the screen's edge.
-constexpr float kHeight = 24, kTextPx = 13, kTitlePad = 9, kEdge = 10, kSlotW = 30, kPlateInset = 2.5f, kPlateR = 5;
-constexpr float kGlyphPx = 14, kFanR = 10, kBatteryW = 24, kPercentPx = 12, kAppPx = 14;
-constexpr UINT_PTR kClockTimer = 0x4D31, kPointerTimer = 0x4D32;
-constexpr UINT kPointerMs = 50;
-constexpr ULONGLONG kLeaveMs = 450;
+// macOS's menu bar: base 24 high, 13 text, titles 9 apart from their highlight's edge. Its symbols share
+// one visual size (about the text's): kBaseGlyphPx for font symbols, the Wi-Fi fan kBaseFanR high, the
+// battery kBaseBatteryW wide; the kept apps' icons kBaseAppPx, clear of the screen's edge. Scaling
+// menuBarFontSize scales height, spacing and glyphs proportionally from 13 DIP.
+constexpr float kBaseHeight = 24.f, kBaseTextPx = 13.f, kBaseTitlePad = 9.f, kBaseEdge = 10.f, kBaseSlotW = 30.f;
+constexpr float kBasePlateInset = 2.5f, kBasePlateR = 5.f, kBaseGlyphPx = 14.f, kBaseFanR = 10.f, kBaseBatteryW = 24.f;
+constexpr float kBasePercentPx = 12.f, kBaseAppPx = 14.f;
+constexpr UINT_PTR kClockTimer = 0x4D31, kPointerTimer = 0x4D32, kWeatherHoverTimer = 0x4D33, kWeatherLeaveTimer = 0x4D34,
+                   kPanelHoverTimer = 0x4D35, kPanelWatchTimer = 0x4D36;
+constexpr UINT kPointerMs = 50, kWeatherHoverMs = 180, kWeatherLeaveMs = 220, kPanelHoverMs = 180, kPanelWatchMs = 100;
+constexpr ULONGLONG kLeaveMs = 450, kPanelLeaveMs = 280;
 constexpr DWORD kRadioEveryMs = 20000; // Bluetooth turned on or off elsewhere shows within this
 
 MenuBar* g_menuBar = nullptr; // the WinEvent callback's
@@ -114,7 +117,7 @@ bool AllowRaise(std::map<HWND, std::pair<int, ULONGLONG>>& raises, HWND target)
 
 } // namespace
 
-MenuBar::MenuBar(HINSTANCE instance) : surface_(instance, L"Atrium Menu Bar", false, 0)
+MenuBar::MenuBar(HINSTANCE instance) : surface_(instance, L"Atrium Menu Bar", false, 0), weatherPopup_(instance, L"Atrium Weather Preview", false, 12)
 {
     g_menuBar = this;
     DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(dwrite_.put()));
@@ -122,10 +125,16 @@ MenuBar::MenuBar(HINSTANCE instance) : surface_(instance, L"Atrium Menu Bar", fa
     surface_.SetRadius(0);
     surface_.paint = [this](Canvas& c) { Paint(c); };
     surface_.message = [this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return Message(m, w, l, r); };
+    weatherPopup_.SetRadius(kWidgetRadius);
+    weatherPopup_.paint = [this](Canvas& c) { PaintWeatherPopup(c); };
+    weatherPopup_.message = [this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return WeatherPopupMessage(m, w, l, r); };
+    weatherPopup_.onDismiss = [this] { HideWeatherPopup(true); };
 }
 
 MenuBar::~MenuBar()
 {
+    HideWeatherPopup(false);
+    CloseHoverPopup();
     StopRadios();
     if (iconThread_.joinable())
         iconThread_.join();
@@ -146,11 +155,14 @@ void MenuBar::UnhookEvents()
     }
 }
 
-void MenuBar::Apply(bool on, MenuBarStyle style, const std::vector<std::wstring>& items, const std::vector<PinnedApp>& apps)
+void MenuBar::Apply(bool on, MenuBarStyle style, int fontSize, const std::vector<std::wstring>& items, const std::vector<PinnedApp>& apps)
 {
+    fontSize = std::clamp(fontSize, 10, 28);
     const bool appsChanged = apps != apps_;
-    const bool changed = style != style_ || items != shownItems_ || appsChanged;
+    const bool fontChanged = fontSize != fontSize_;
+    const bool changed = style != style_ || fontChanged || items != shownItems_ || appsChanged;
     style_ = style;
+    fontSize_ = fontSize;
     if (style_ == MenuBarStyle::System)
         systemLight_ = SystemUsesLight();
     shownItems_ = items;
@@ -162,9 +174,15 @@ void MenuBar::Apply(bool on, MenuBarStyle style, const std::vector<std::wstring>
         appIcons_.assign(apps_.size(), IconImage{});
         ++iconGen_;
         LoadAppIcons();
+    } else if (fontChanged && !apps_.empty()) {
+        ++iconGen_;
+        LoadAppIcons();
     }
     if (on == on_) {
-        if (on && changed) {
+        if (on && fontChanged) {
+            UpdateSources();
+            Place();
+        } else if (on && changed) {
             UpdateSources();
             ApplyBackdrop();
             Layout();
@@ -191,6 +209,8 @@ void MenuBar::Apply(bool on, MenuBarStyle style, const std::vector<std::wstring>
     UnhookEvents();
     KillTimer(surface_.Hwnd(), kClockTimer);
     KillTimer(surface_.Hwnd(), kPointerTimer);
+    HideWeatherPopup(false);
+    CloseHoverPopup();
     steppedAside_ = revealed_ = false;
     leftAt_ = 0;
     raises_.clear();
@@ -198,6 +218,8 @@ void MenuBar::Apply(bool on, MenuBarStyle style, const std::vector<std::wstring>
     UpdateAppBar(false);
     surface_.Hide(false);
     shown_ = false;
+    if (onLayoutChanged)
+        onLayoutChanged();
     Log(L"menubar: off");
 }
 
@@ -242,7 +264,7 @@ void MenuBar::LoadAppIcons()
     names.reserve(apps_.size());
     for (const PinnedApp& app : apps_)
         names.push_back(!app.path.empty() ? app.path : L"shell:AppsFolder\\" + app.aumid);
-    const int px = std::max(16, int(std::lround(16 * PopupScale(rect_.right > rect_.left ? rect_ : RECT{0, 0, 1, 1}))));
+    const int px = std::max(16, int(std::lround(std::max(16.f, kBaseAppPx * FontScale()) * PopupScale(rect_.right > rect_.left ? rect_ : RECT{0, 0, 1, 1}))));
     iconThread_ = std::thread([hwnd = surface_.Hwnd(), gen = iconGen_, names = std::move(names), px] {
         winrt::init_apartment(winrt::apartment_type::single_threaded);
         auto icons = std::make_unique<std::vector<IconImage>>(names.size());
@@ -299,6 +321,18 @@ void MenuBar::SetIme(const std::wstring& glyph)
     }
 }
 
+void MenuBar::SetStats(const std::wstring& full, const std::wstring& compact)
+{
+    if (full == statsFull_ && compact == statsCompact_)
+        return;
+    statsFull_ = full;
+    statsCompact_ = compact;
+    if (on_) {
+        Layout();
+        surface_.Invalidate();
+    }
+}
+
 void MenuBar::SetWeatherLocation(const WeatherLocationOverride& location)
 {
     if (location == weatherLocation_)
@@ -349,11 +383,13 @@ void MenuBar::Place(bool reRegister)
         return;
     monitor_ = monitor;
     scale_ = PopupScale(mi.rcMonitor);
-    rect_ = RECT{mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.top + LONG(std::lround(kHeight * scale_))};
+    rect_ = RECT{mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.top + LONG(std::lround(BarHeightDip() * scale_))};
     UpdateAppBar(true, reRegister);
     Layout();
     shown_ = false; // placed anew: UpdateShown shows it there
     UpdateShown();
+    if (onLayoutChanged)
+        onLayoutChanged();
 }
 
 void MenuBar::UpdateShown()
@@ -384,6 +420,8 @@ void MenuBar::UpdateShown()
         return;
     shown_ = want;
     if (!want) {
+        HideWeatherPopup(false);
+        CloseHoverPopup();
         surface_.Hide(false);
         Log(L"menubar: steps aside (a full-screen app)");
         return;
@@ -432,7 +470,7 @@ void MenuBar::WatchPointer()
     const ULONGLONG now = GetTickCount64();
     RECT zone = rect_;
     zone.bottom += LONG(std::lround(8.f * scale_));
-    if (PtInRect(&zone, p) || (keepShown && keepShown())) {
+    if (PtInRect(&zone, p) || (keepShown && keepShown()) || weatherPopup_.Visible()) {
         leftAt_ = 0;
         return;
     }
@@ -563,7 +601,7 @@ void MenuBar::ApplyBackdrop()
     const bool transparent = look == MenuBarStyle::Transparent;
     surface_.SetGlassless(!transparent);
     if (transparent) {
-        ShapeDip measure{D2D1::RectF(0, 0, float(rect_.right - rect_.left) / scale_, kHeight), 0};
+        ShapeDip measure{D2D1::RectF(0, 0, float(rect_.right - rect_.left) / scale_, BarHeightDip()), 0};
         measure.fade = 1;
         surface_.SetShapes({measure});
     }
@@ -579,7 +617,7 @@ float MenuBar::TextWidth(const std::wstring& s, bool bold) const
 {
     if (!dwrite_ || s.empty())
         return 0;
-    return MeasureUiText(dwrite_.get(), s, kTextPx * scale_, bold ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL) / scale_;
+    return MeasureUiText(dwrite_.get(), s, float(fontSize_) * scale_, bold ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL) / scale_;
 }
 
 std::wstring MenuBar::Clock() const
@@ -601,12 +639,13 @@ std::wstring MenuBar::Clock() const
 void MenuBar::Layout()
 {
     items_.clear();
+    const float k = FontScale(), edge = kBaseEdge * k, titlePad = kBaseTitlePad * k, slotW = kBaseSlotW * k, batteryW = kBaseBatteryW * k;
     const float w = float(rect_.right - rect_.left) / scale_;
-    float x = kEdge;
+    float x = edge;
     auto title = [&](const wchar_t* id, const std::wstring& text, bool bold) {
         if (!Shows(id))
             return;
-        const float tw = std::ceil(TextWidth(text, bold)) + 2 * kTitlePad;
+        const float tw = std::ceil(TextWidth(text, bold)) + 2.f * titlePad;
         items_.push_back({std::wstring(L"#") + id, x, x + tw});
         x += tw;
     };
@@ -614,34 +653,48 @@ void MenuBar::Layout()
     title(L"settings", Tr(L"Settings"), false);
     title(L"files", Tr(L"Files"), false);
     // The entries from the right end leftwards: the reverse of kMenuBarItems' order, then the kept apps.
-    float r = w - kEdge;
+    float r = w - edge;
     auto entry = [&](const wchar_t* id, float width) {
         if (!Shows(id))
             return;
         items_.push_back({std::wstring(L"#") + id, r - width, r});
         r -= width;
     };
-    entry(L"clock", std::ceil(TextWidth(clock_, false)) + 2 * kTitlePad);
-    entry(L"control", kSlotW);
-    entry(L"network", kSlotW);
+    entry(L"clock", std::ceil(TextWidth(clock_, false)) + 2.f * titlePad);
+    entry(L"control", slotW);
+    entry(L"network", slotW);
     if (status_.battery) // the charge, then the symbol
-        entry(L"battery", kBatteryW + 5 + std::ceil(TextWidth(Percent(status_), false) * kPercentPx / kTextPx) + 2 * kTitlePad - 4);
+        entry(L"battery", batteryW + 5.f * k + std::ceil(TextWidth(Percent(status_), false) * kBasePercentPx / kBaseTextPx) + 2.f * titlePad - 4.f * k);
     if (btPresent_)
-        entry(L"bluetooth", kSlotW);
+        entry(L"bluetooth", slotW);
     if (weather_.ok)
-        entry(L"weather", 18 + 4 + std::ceil(TextWidth(Degrees(weather_.temp), false)) + 2 * kTitlePad);
+        entry(L"weather", 18.f * k + 4.f * k + std::ceil(TextWidth(Degrees(weather_.temp), false)) + 2.f * titlePad);
     if (!ime_.empty())
-        entry(L"ime", std::max(kSlotW, std::ceil(TextWidth(ime_, false)) + 2 * kTitlePad));
+        entry(L"ime", std::max(slotW, std::ceil(TextWidth(ime_, false)) + 2.f * titlePad));
+    statsShown_.clear();
+    if (!statsFull_.empty()) {
+        auto statsW = [&](const std::wstring& s) { return std::ceil(TextWidth(s, false) * kBasePercentPx / kBaseTextPx) + 2.f * titlePad; };
+        const float avail = r - x - 12.f * k;
+        if (statsW(statsFull_) <= avail)
+            statsShown_ = statsFull_;
+        else if (!statsCompact_.empty() && statsW(statsCompact_) <= avail)
+            statsShown_ = statsCompact_;
+        if (!statsShown_.empty()) {
+            const float sw = statsW(statsShown_);
+            items_.push_back({L"#stats", r - sw, r});
+            r -= sw;
+        }
+    }
     for (size_t i = apps_.size(); i-- > 0;) {
-        items_.push_back({L"#app:" + std::to_wstring(i), r - kSlotW, r});
-        r -= kSlotW;
+        items_.push_back({L"#app:" + std::to_wstring(i), r - slotW, r});
+        r -= slotW;
     }
 }
 
 int MenuBar::ItemAt(POINT px) const
 {
     const float x = float(px.x) / scale_, y = float(px.y) / scale_;
-    if (y < 0 || y > kHeight)
+    if (y < 0 || y > BarHeightDip())
         return -1;
     for (size_t i = 0; i < items_.size(); ++i)
         if (x >= items_[i].left && x < items_[i].right)
@@ -667,16 +720,17 @@ void MenuBar::Paint(Canvas& c)
     D2D1_COLOR_F plate = adaptive ? c.theme.hover : light ? Rgba(0x000000, 0.14f) : Rgba(0xFFFFFF, 0.40f);
     if (adaptive)
         plate.a = std::min(1.f, plate.a * 2.f);
+    const float k = FontScale(), h = BarHeightDip(), plateInset = kBasePlateInset * k, plateR = kBasePlateR * k;
     const float w = float(rect_.right - rect_.left) / scale_;
     if (look != MenuBarStyle::Transparent) // a hairline under the bar, as macOS draws it
-        c.Fill(D2D1::RectF(0, kHeight - 0.5f, w, kHeight), 0, light ? Rgba(0x000000, 0.08f) : Rgba(0x000000, 0.35f));
+        c.Fill(D2D1::RectF(0, h - 0.5f, w, h), 0, light ? Rgba(0x000000, 0.08f) : Rgba(0x000000, 0.35f));
     for (size_t i = 0; i < items_.size(); ++i) {
         const Item& it = items_[i];
         const float hot = int(i) == pressed_ ? 1.f : int(i) == hover_ ? 0.6f : 0.f;
         if (hot > 0) { // grey under the pointer, deeper while pressed
             D2D1_COLOR_F p = plate;
             p.a *= hot;
-            c.Fill(D2D1::RectF(it.left, kPlateInset, it.right, kHeight - kPlateInset), kPlateR, p);
+            c.Fill(D2D1::RectF(it.left, plateInset, it.right, h - plateInset), plateR, p);
         }
         PaintEntry(c, it, ink);
     }
@@ -697,7 +751,8 @@ void MenuBar::TrayChanged()
 // ink the bar needs there, the red dot pulsing while it waits for attention); else its app's icon.
 void MenuBar::PaintApp(Canvas& c, size_t i, float cx, float mid)
 {
-    const D2D1_RECT_F ir = D2D1::RectF(cx - kAppPx / 2, mid - kAppPx / 2, cx + kAppPx / 2, mid + kAppPx / 2);
+    const float k = FontScale(), appPx = kBaseAppPx * k;
+    const D2D1_RECT_F ir = D2D1::RectF(cx - appPx / 2.f, mid - appPx / 2.f, cx + appPx / 2.f, mid + appPx / 2.f);
     const std::shared_ptr<const TrayIcon> tray = TrayFor(i);
     if (tray && tray->image) {
         const float dark = c.DarkAt(ir), inked = !tray->inked ? 0.f : tray->inkedOnLight ? dark : 1 - dark;
@@ -708,7 +763,8 @@ void MenuBar::PaintApp(Canvas& c, size_t i, float cx, float mid)
             swprintf_s(key, L"menubar-tray|%llu|inked", tray->imageVersion), c.Image(key, *tray->inked, ir, inked);
         if (trayAttention && trayAttention(*tray)) {
             const float pulse = 0.72f + 0.28f * float(std::sin(c.now * 0.006));
-            c.Fill(D2D1::RectF(ir.right - 3, ir.top - 2, ir.right + 3, ir.top + 4), 3, D2D1::ColorF(0.96f, 0.22f, 0.25f, pulse));
+            const float dotR = 3.f * k;
+            c.Fill(D2D1::RectF(ir.right - dotR, ir.top - 2.f * k, ir.right + dotR, ir.top + 4.f * k), dotR, D2D1::ColorF(0.96f, 0.22f, 0.25f, pulse));
             c.Continue();
         }
         return;
@@ -719,47 +775,53 @@ void MenuBar::PaintApp(Canvas& c, size_t i, float cx, float mid)
 
 void MenuBar::PaintEntry(Canvas& c, const Item& it, D2D1_COLOR_F ink)
 {
-    const float mid = kHeight / 2, cx = (it.left + it.right) / 2;
-    const D2D1_RECT_F all = D2D1::RectF(it.left, 0, it.right, kHeight), glyph = D2D1::RectF(cx - 9, mid - 9, cx + 9, mid + 9);
+    const float k = FontScale(), h = BarHeightDip();
+    const float textPx = float(fontSize_), titlePad = kBaseTitlePad * k, glyphPx = kBaseGlyphPx * k;
+    const float fanR = kBaseFanR * k, batteryW = kBaseBatteryW * k, percentPx = kBasePercentPx * k;
+    const float mid = h / 2.f, cx = (it.left + it.right) / 2.f, glyphHalf = 9.f * k;
+    const D2D1_RECT_F all = D2D1::RectF(it.left, 0, it.right, h);
+    const D2D1_RECT_F glyph = D2D1::RectF(cx - glyphHalf, mid - glyphHalf, cx + glyphHalf, mid + glyphHalf);
     D2D1_COLOR_F faint = ink;
     faint.a *= 0.45f;
     if (it.key.starts_with(L"#app:"))
         PaintApp(c, std::stoul(it.key.substr(5)), cx, mid);
     else if (it.key == L"#atrium") // where macOS has its apple: the name, in bold
-        c.Text(L"Atrium", all, kTextPx, ink, DWRITE_FONT_WEIGHT_SEMI_BOLD, 1);
+        c.Text(L"Atrium", all, textPx, ink, DWRITE_FONT_WEIGHT_SEMI_BOLD, 1);
     else if (it.key == L"#settings")
-        c.Text(Tr(L"Settings"), all, kTextPx, ink, DWRITE_FONT_WEIGHT_NORMAL, 1);
+        c.Text(Tr(L"Settings"), all, textPx, ink, DWRITE_FONT_WEIGHT_NORMAL, 1);
     else if (it.key == L"#files")
-        c.Text(Tr(L"Files"), all, kTextPx, ink, DWRITE_FONT_WEIGHT_NORMAL, 1);
+        c.Text(Tr(L"Files"), all, textPx, ink, DWRITE_FONT_WEIGHT_NORMAL, 1);
     else if (it.key == L"#clock")
-        c.Text(clock_, all, kTextPx, ink, DWRITE_FONT_WEIGHT_NORMAL, 1);
+        c.Text(clock_, all, textPx, ink, DWRITE_FONT_WEIGHT_NORMAL, 1);
     else if (it.key == L"#ime")
-        c.Text(ime_, all, kTextPx, ink, DWRITE_FONT_WEIGHT_MEDIUM, 1);
+        c.Text(ime_, all, textPx, ink, DWRITE_FONT_WEIGHT_MEDIUM, 1);
+    else if (it.key == L"#stats")
+        c.Text(statsShown_, all, percentPx, ink, DWRITE_FONT_WEIGHT_MEDIUM, 1);
     else if (it.key == L"#bluetooth")
-        c.Glyph(L"\uE702", glyph, kGlyphPx, btOn_ ? ink : faint);
+        c.Glyph(L"\uE702", glyph, glyphPx, btOn_ ? ink : faint);
     else if (it.key == L"#weather") {
-        const float l = it.left + kTitlePad;
-        PaintWeatherSymbol(c, weather_.code, weather_.day, l + 9, mid, 16, ink);
-        c.Text(Degrees(weather_.temp), D2D1::RectF(l + 22, 0, it.right, kHeight), kTextPx, ink);
+        const float l = it.left + titlePad;
+        PaintWeatherSymbol(c, weather_.code, weather_.day, l + 9.f * k, mid, 16.f * k, ink);
+        c.Text(Degrees(weather_.temp), D2D1::RectF(l + 22.f * k, 0, it.right, h), textPx, ink);
     } else if (it.key == L"#network") {
         if (status_.airplane)
-            c.Glyph(L"\uE709", glyph, kGlyphPx, ink);
+            c.Glyph(L"\uE709", glyph, glyphPx, ink);
         else if (status_.connected && !status_.wifi)
-            c.Glyph(L"\uE839", glyph, kGlyphPx, ink);
+            c.Glyph(L"\uE839", glyph, glyphPx, ink);
         else {
-            c.WifiFan(cx, mid, kFanR, status_.connected ? WifiSteps(status_.signal) : 0, ink);
+            c.WifiFan(cx, mid, fanR, status_.connected ? WifiSteps(status_.signal) : 0, ink);
         }
     } else if (it.key == L"#battery") {
         // As macOS with its percentage shown: "68%", then the symbol.
-        const float right = it.right - kTitlePad + 2;
-        c.Battery(D2D1::RectF(right - kBatteryW, mid - kBatteryW / 4, right, mid + kBatteryW / 4), status_.batteryPercent, status_.charging, ink);
-        c.Text(Percent(status_), D2D1::RectF(it.left, 0, right - kBatteryW - 5, kHeight), kPercentPx, ink, DWRITE_FONT_WEIGHT_MEDIUM, 2);
+        const float right = it.right - titlePad + 2.f * k;
+        c.Battery(D2D1::RectF(right - batteryW, mid - batteryW / 4.f, right, mid + batteryW / 4.f), status_.batteryPercent, status_.charging, ink);
+        c.Text(Percent(status_), D2D1::RectF(it.left, 0, right - batteryW - 5.f * k, h), percentPx, ink, DWRITE_FONT_WEIGHT_MEDIUM, 2);
     } else if (it.key == L"#control") { // the control centre's two switches: light outlines, as macOS's
-        const float l = cx - 7, r = cx + 7;
-        c.Stroke(D2D1::RectF(l, mid - 5.6f, r, mid - 0.9f), 2.35f, ink, 1.1f);
-        c.Stroke(D2D1::RectF(l, mid + 0.9f, r, mid + 5.6f), 2.35f, ink, 1.1f);
-        c.Circle(l + 2.35f, mid - 3.25f, 1.5f, ink);
-        c.Circle(r - 2.35f, mid + 3.25f, 1.5f, ink);
+        const float l = cx - 7.f * k, r = cx + 7.f * k;
+        c.Stroke(D2D1::RectF(l, mid - 5.6f * k, r, mid - 0.9f * k), 2.35f * k, ink, 1.1f * k);
+        c.Stroke(D2D1::RectF(l, mid + 0.9f * k, r, mid + 5.6f * k), 2.35f * k, ink, 1.1f * k);
+        c.Circle(l + 2.35f * k, mid - 3.25f * k, 1.5f * k, ink);
+        c.Circle(r - 2.35f * k, mid + 3.25f * k, 1.5f * k, ink);
     }
 }
 
@@ -789,6 +851,12 @@ bool MenuBar::Message(UINT m, WPARAM w, LPARAM l, LRESULT& result)
             weather_ = weatherSource_->Latest();
         Layout();
         surface_.Invalidate();
+        if (weatherPopup_.Visible()) {
+            if (weather_.ok)
+                weatherPopup_.Invalidate();
+            else
+                HideWeatherPopup(false);
+        }
         return true;
     }
     if (m == IconsNotice() && IconsNotice()) {
@@ -841,6 +909,66 @@ bool MenuBar::TimerMessage(WPARAM w)
         WatchPointer();
         return true;
     }
+    if (w == kWeatherHoverTimer) {
+        KillTimer(surface_.Hwnd(), kWeatherHoverTimer);
+        if (on_ && shown_ && weather_.ok && pressed_ < 0 && hover_ >= 0 && size_t(hover_) < items_.size() &&
+            items_[size_t(hover_)].key == L"#weather") {
+            ShowWeatherPopup();
+        }
+        return true;
+    }
+    if (w == kWeatherLeaveTimer) {
+        KillTimer(surface_.Hwnd(), kWeatherLeaveTimer);
+        if (weatherPopupHovered_)
+            return true;
+        POINT pt{};
+        if (GetCursorPos(&pt)) {
+            const RECT entry = EntryRect(L"#weather");
+            const RECT popup = weatherPopup_.Rect();
+            if (PtInRect(&entry, pt) || (weatherPopup_.Visible() && PtInRect(&popup, pt)))
+                return true;
+        }
+        HideWeatherPopup(true);
+        return true;
+    }
+    if (w == kPanelHoverTimer) {
+        KillTimer(surface_.Hwnd(), kPanelHoverTimer);
+        if (on_ && shown_ && pressed_ < 0 && hover_ >= 0 && size_t(hover_) < items_.size()) {
+            const std::wstring key = items_[size_t(hover_)].key;
+            if (key == hoverPopupPendingKey_ && IsHoverPopupKey(key))
+                ShowHoverPopup(key);
+        }
+        hoverPopupPendingKey_.clear();
+        return true;
+    }
+    if (w == kPanelWatchTimer) {
+        if (hoverPopupKey_.empty()) {
+            StopHoverWatch();
+            return true;
+        }
+        if (hoverPopupVisible && !hoverPopupVisible(hoverPopupKey_)) {
+            StopHoverWatch();
+            return true;
+        }
+        POINT pt{};
+        bool inside = false;
+        if (GetCursorPos(&pt)) {
+            const RECT entry = EntryRect(hoverPopupKey_);
+            const RECT popup = hoverPopupRect ? hoverPopupRect(hoverPopupKey_) : RECT{};
+            inside = PtInRect(&entry, pt) || (!IsRectEmpty(&popup) && PtInRect(&popup, pt));
+        }
+        const bool busy = hoverPopupBusy && hoverPopupBusy(hoverPopupKey_);
+        if (inside || busy) {
+            hoverPopupOutSince_ = 0;
+        } else {
+            const ULONGLONG now = GetTickCount64();
+            if (hoverPopupOutSince_ == 0)
+                hoverPopupOutSince_ = now;
+            else if (now - hoverPopupOutSince_ >= kPanelLeaveMs)
+                CloseHoverPopup();
+        }
+        return true;
+    }
     return false;
 }
 
@@ -855,19 +983,64 @@ bool MenuBar::MouseMessage(UINT m, POINT pt)
         if (const int i = ItemAt(pt); i != hover_) {
             hover_ = i;
             surface_.Invalidate();
+            const std::wstring key = (i >= 0 && size_t(i) < items_.size()) ? items_[size_t(i)].key : std::wstring();
+            const bool onWeatherItem = (key == L"#weather");
+            if (onWeatherItem && weather_.ok && pressed_ < 0) {
+                KillTimer(surface_.Hwnd(), kWeatherLeaveTimer);
+                if (!weatherPopup_.Visible())
+                    SetTimer(surface_.Hwnd(), kWeatherHoverTimer, kWeatherHoverMs, nullptr);
+            } else {
+                KillTimer(surface_.Hwnd(), kWeatherHoverTimer);
+                if (weatherPopup_.Visible() && !weatherPopupHovered_)
+                    SetTimer(surface_.Hwnd(), kWeatherLeaveTimer, kWeatherLeaveMs, nullptr);
+            }
+            if (IsHoverPopupKey(key) && pressed_ < 0) {
+                const bool sameOpen = (key == hoverPopupKey_) && hoverPopupVisible && hoverPopupVisible(key);
+                if (sameOpen) {
+                    hoverPopupPendingKey_.clear();
+                    KillTimer(surface_.Hwnd(), kPanelHoverTimer);
+                    hoverPopupOutSince_ = 0;
+                } else {
+                    hoverPopupPendingKey_ = key;
+                    SetTimer(surface_.Hwnd(), kPanelHoverTimer, kPanelHoverMs, nullptr);
+                }
+            } else {
+                hoverPopupPendingKey_.clear();
+                KillTimer(surface_.Hwnd(), kPanelHoverTimer);
+            }
         }
         return true;
     }
     case WM_MOUSELEAVE:
         tracking_ = false;
+        KillTimer(surface_.Hwnd(), kWeatherHoverTimer);
+        hoverPopupPendingKey_.clear();
+        KillTimer(surface_.Hwnd(), kPanelHoverTimer);
+        if (weatherPopup_.Visible() && !weatherPopupHovered_)
+            SetTimer(surface_.Hwnd(), kWeatherLeaveTimer, kWeatherLeaveMs, nullptr);
         if (pressed_ >= 0 || hover_ >= 0)
             pressed_ = hover_ = -1, surface_.Invalidate();
         return true;
     case WM_LBUTTONDOWN: {
+        KillTimer(surface_.Hwnd(), kWeatherHoverTimer);
+        hoverPopupPendingKey_.clear();
+        KillTimer(surface_.Hwnd(), kPanelHoverTimer);
+        HideWeatherPopup(true);
+        hoverPopupJustPinned_ = false;
         const int i = ItemAt(pt);
         if (i >= 0) {
+            const std::wstring key = items_[size_t(i)].key;
+            if (!hoverPopupKey_.empty() && hoverPopupKey_ == key) {
+                const bool visible = hoverPopupVisible && hoverPopupVisible(key);
+                hoverPopupJustPinned_ = visible && (GetTickCount64() - hoverPopupOpenedAt_ < 450);
+                StopHoverWatch();
+            } else {
+                CloseHoverPopup();
+            }
             pressed_ = i;
             surface_.Invalidate();
+        } else {
+            CloseHoverPopup();
         }
         return true;
     }
@@ -883,9 +1056,14 @@ bool MenuBar::MouseMessage(UINT m, POINT pt)
     case WM_RBUTTONDOWN: return true;
     case WM_RBUTTONUP: { // a kept app's tray icon: its own menu, as in the tray
         const int i = ItemAt(pt);
-        if (i >= 0 && items_[size_t(i)].key.starts_with(L"#app:"))
+        if (i >= 0 && items_[size_t(i)].key.starts_with(L"#app:")) {
             if (const auto tray = TrayFor(std::stoul(items_[size_t(i)].key.substr(5))); tray && onTrayClick)
                 onTrayClick(*tray, EntryRect(items_[size_t(i)].key), true);
+        } else if (i >= 0 && items_[size_t(i)].key == L"#stats" && onStatsRightClick) {
+            POINT spt{};
+            GetCursorPos(&spt);
+            onStatsRightClick(spt);
+        }
         return true;
     }
     default: return false;
@@ -897,6 +1075,11 @@ void MenuBar::Press(int index)
 {
     const std::wstring key = items_[size_t(index)].key;
     const RECT anchor = EntryRect(key);
+    if (std::exchange(hoverPopupJustPinned_, false)) {
+        if (onHoverOpen && IsHoverPopupKey(key))
+            onHoverOpen(key, anchor, rect_, true);
+        return;
+    }
     if (key.starts_with(L"#app:")) { // its tray icon's click when it has one, as in the tray; else the app
         const size_t i = std::stoul(key.substr(5));
         if (const auto tray = TrayFor(i); tray && onTrayClick)
@@ -921,6 +1104,137 @@ void MenuBar::Press(int index)
         onWeather();
     else if (key == L"#ime" && onIme)
         onIme();
+    else if (key == L"#stats" && onStatsClick)
+        onStatsClick();
+}
+
+void MenuBar::ShowWeatherPopup()
+{
+    if (!on_ || !shown_ || !weather_.ok)
+        return;
+    CloseHoverPopup();
+    const RECT anchor = EntryRect(L"#weather");
+    if (anchor.right <= anchor.left)
+        return;
+    MONITORINFO mi{sizeof(mi)};
+    if (!monitor_ || !GetMonitorInfoW(monitor_, &mi))
+        return;
+    const float wDip = WidgetWidth(WidgetSize::Large);
+    const float hDip = WidgetHeight(WidgetSize::Large);
+    const int pw = int(std::lround(wDip * scale_));
+    const int ph = int(std::lround(hDip * scale_));
+    const int margin = int(std::lround(8.f * scale_));
+    const int gap = int(std::lround(6.f * scale_));
+    const int anchorCx = (anchor.left + anchor.right) / 2;
+    const int minLeft = int(mi.rcMonitor.left) + margin;
+    const int maxLeft = std::max(minLeft, int(mi.rcMonitor.right) - margin - pw);
+    const int left = std::clamp(anchorCx - pw / 2, minLeft, maxLeft);
+    const int top = rect_.bottom + gap;
+    weatherPopupHovered_ = false;
+    weatherPopup_.Show(RECT{left, top, left + pw, top + ph}, false, POINT{anchorCx, rect_.bottom}, true);
+}
+
+void MenuBar::HideWeatherPopup(bool animate)
+{
+    if (surface_.Hwnd()) {
+        KillTimer(surface_.Hwnd(), kWeatherHoverTimer);
+        KillTimer(surface_.Hwnd(), kWeatherLeaveTimer);
+    }
+    weatherPopupHovered_ = false;
+    if (weatherPopup_.Visible())
+        weatherPopup_.Hide(animate);
+}
+
+void MenuBar::PaintWeatherPopup(Canvas& c)
+{
+    const float fw = WidgetWidth(WidgetSize::Large);
+    const float fh = WidgetHeight(WidgetSize::Large);
+    if (c.panel) {
+        c.Fill(D2D1::RectF(0, 0, fw, fh), kWidgetRadius, c.theme.panel);
+        c.Stroke(D2D1::RectF(0, 0, fw, fh), kWidgetRadius, c.theme.border, 1.f);
+    }
+    WidgetContent content{};
+    WidgetWorld world{};
+    GetLocalTime(&world.now);
+    world.weather = weather_;
+    std::vector<WidgetHit> hits;
+    const WidgetMaterial mat = (Look() == MenuBarStyle::Dark) ? WidgetMaterial::Dusk : WidgetMaterial::Glass;
+    PaintWidget(c, WidgetKind::Weather, WidgetSize::Large, mat, content, world, hits);
+    c.MaskRounded(D2D1::RectF(0, 0, fw, fh), kWidgetRadius);
+}
+
+bool MenuBar::WeatherPopupMessage(UINT m, WPARAM, LPARAM, LRESULT&)
+{
+    switch (m) {
+    case WM_MOUSEMOVE:
+        if (!weatherPopupHovered_) {
+            TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE, weatherPopup_.Hwnd(), 0};
+            TrackMouseEvent(&tme);
+            weatherPopupHovered_ = true;
+        }
+        if (surface_.Hwnd())
+            KillTimer(surface_.Hwnd(), kWeatherLeaveTimer);
+        return true;
+    case WM_MOUSELEAVE:
+        weatherPopupHovered_ = false;
+        if (surface_.Hwnd() && weatherPopup_.Visible())
+            SetTimer(surface_.Hwnd(), kWeatherLeaveTimer, kWeatherLeaveMs, nullptr);
+        return true;
+    case WM_LBUTTONUP:
+        HideWeatherPopup(true);
+        if (onWeather)
+            onWeather();
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool MenuBar::IsHoverPopupKey(const std::wstring& key)
+{
+    return key == L"#bluetooth" || key == L"#network" || key == L"#control" || key == L"#clock";
+}
+
+void MenuBar::ShowHoverPopup(const std::wstring& key)
+{
+    if (!on_ || !shown_ || !onHoverOpen || !IsHoverPopupKey(key))
+        return;
+    const RECT anchor = EntryRect(key);
+    if (anchor.right <= anchor.left)
+        return;
+    HideWeatherPopup(true);
+    if (!hoverPopupKey_.empty() && hoverPopupKey_ != key) {
+        const bool prevCtrl = hoverPopupKey_ != L"#clock";
+        const bool nextCtrl = key != L"#clock";
+        if (prevCtrl != nextCtrl && onHoverClose)
+            onHoverClose(hoverPopupKey_);
+    }
+    hoverPopupKey_ = key;
+    hoverPopupOpenedAt_ = GetTickCount64();
+    hoverPopupOutSince_ = 0;
+    onHoverOpen(key, anchor, rect_, false);
+    if (surface_.Hwnd())
+        SetTimer(surface_.Hwnd(), kPanelWatchTimer, kPanelWatchMs, nullptr);
+}
+
+void MenuBar::StopHoverWatch()
+{
+    hoverPopupPendingKey_.clear();
+    hoverPopupKey_.clear();
+    hoverPopupOpenedAt_ = 0;
+    hoverPopupOutSince_ = 0;
+    if (surface_.Hwnd()) {
+        KillTimer(surface_.Hwnd(), kPanelHoverTimer);
+        KillTimer(surface_.Hwnd(), kPanelWatchTimer);
+    }
+}
+
+void MenuBar::CloseHoverPopup()
+{
+    const std::wstring key = hoverPopupKey_;
+    StopHoverWatch();
+    if (!key.empty() && onHoverClose)
+        onHoverClose(key);
 }
 
 } // namespace atrium

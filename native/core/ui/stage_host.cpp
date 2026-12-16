@@ -57,10 +57,20 @@ void StageHost::OnMoveSize(HWND window, bool start)
         stage->MoveSize(window, start);
 }
 
+void StageHost::NotifyEdgeHoverChanged()
+{
+    const bool any = enabled_ && std::ranges::any_of(stages_, [](const auto& s) { return s->IsEdgeShelveActive(); });
+    if (any == lastEdgeHover_)
+        return;
+    lastEdgeHover_ = any;
+    if (onEdgeShelveHoverChanged)
+        onEdgeShelveHoverChanged(any);
+}
+
 void StageHost::SyncHooks()
 {
     const bool wantMin = enabled_ && minimizeToStrip_;
-    const bool wantMove = enabled_ && dragMerge_;
+    const bool wantMove = enabled_ && (dragMerge_ || edgeShelve_);
     if (wantMin && !minimizeHook_) {
         g_stageHost = this;
         minimizeHook_ = SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZESTART, nullptr, OnStageWinEvent, 0, 0,
@@ -119,6 +129,10 @@ void StageHost::ApplyParamsToStage(StageManager& stage, bool onRight) const
     stage.SetScrollWrap(scrollWrap_);
     stage.SetNotFullscreen(notFullscreen_);
     stage.SetAvoid(avoid_);
+    stage.SetManualShelve(manualShelve_);
+    stage.SetEdgeShelve(edgeShelve_);
+    stage.SetGenieEffect(genieEffect_);
+    stage.SetFreezer(freezer_);
 }
 
 void StageHost::ConfigureStage(StageManager& stage, const StageDisplayTarget& target, HMONITOR legacyMonitor)
@@ -136,6 +150,8 @@ void StageHost::ConfigureStage(StageManager& stage, const StageDisplayTarget& ta
             if (other.get() != owner)
                 other->ReleaseWindow(window);
     };
+    stage.isSnapZonesActive = [this] { return isSnapZonesActive && isSnapZonesActive(); };
+    stage.onEdgeShelveHover = [this](bool) { NotifyEdgeHoverChanged(); };
     if (auto it = savedByDisplay_.find(target.id); it != savedByDisplay_.end()) {
         stage.LoadState(it->second);
         savedByDisplay_.erase(it);
@@ -164,6 +180,7 @@ void StageHost::RetireStages(std::vector<std::unique_ptr<StageManager>>& retired
     retired.clear();
     suppressSave_ = prevSuppress;
     SaveToDisk();
+    NotifyEdgeHoverChanged();
 }
 
 void StageHost::ApplySettings(const Settings& s, const std::vector<DisplayInfo>& displays)
@@ -179,12 +196,16 @@ void StageHost::ApplySettings(const Settings& s, const std::vector<DisplayInfo>&
     closeButton_ = s.stageCloseButton;
     scrollWrap_ = s.stageScrollWrap;
     notFullscreen_ = s.stageNotFullscreen;
+    manualShelve_ = s.stageManualShelve;
+    edgeShelve_ = s.stageEdgeShelve;
+    genieEffect_ = s.stageGenieEffect;
     excluded_ = s.stageExcluded;
     const bool enabledChanged = !applied_ || (s.stageManager != enabled_);
     applied_ = true;
     enabled_ = s.stageManager;
     SyncHooks();
     SyncDisplays(displays, false);
+    NotifyEdgeHoverChanged();
     if (!enabled_ && enabledChanged) {
         savedByDisplay_.clear();
         legacyState_.reset();
@@ -246,6 +267,36 @@ void StageHost::SetBarEdge(BarEdge edge)
     barEdge_ = edge;
     for (const auto& stage : stages_)
         stage->SetBarEdge(edge);
+}
+
+void StageHost::SetFreezer(ProcessFreezer* freezer)
+{
+    freezer_ = freezer;
+    for (const auto& stage : stages_)
+        stage->SetFreezer(freezer);
+}
+
+std::vector<RECT> StageHost::VisibleStripRects() const
+{
+    std::vector<RECT> out;
+    for (const auto& stage : stages_) {
+        const RECT r = stage->VisibleStripRect();
+        if (r.right > r.left && r.bottom > r.top)
+            out.push_back(r);
+    }
+    return out;
+}
+
+void StageHost::InvalidateAll()
+{
+    for (const auto& stage : stages_)
+        stage->InvalidateStrip();
+}
+
+void StageHost::PrepareExternalActivate(HWND window)
+{
+    for (const auto& stage : stages_)
+        stage->PrepareExternalActivate(window);
 }
 
 bool StageHost::OwnsMinimize(HWND window) const

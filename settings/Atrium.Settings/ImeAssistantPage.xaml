@@ -1,0 +1,379 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Atrium.Settings.ImeAssistantPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Atrium.Settings">
+
+    <StackPanel Spacing="22">
+        <!-- Live Status & Master Switches Card -->
+        <Border Style="{StaticResource TileStyle}">
+            <StackPanel Spacing="14">
+                <Grid ColumnSpacing="14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="Live input method state" Style="{StaticResource RowNoteStyle}" />
+                        <TextBlock x:Name="LiveStateHeadline" Text="--" Style="{StaticResource TitleStyle}" FontSize="22"
+                                   Typography.NumeralAlignment="Tabular" />
+                        <TextBlock x:Name="LiveStateDetail" Text="Connecting to Atrium core…" Style="{StaticResource FootnoteStyle}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Button x:Name="PauseResumeBtn" Content="Pause" Click="OnPauseResumeClicked" />
+                        <Button x:Name="OpenPickerBtn" Content="Window picker" Click="OnTogglePickerClicked" />
+                        <Button x:Name="RefreshStatusBtn" Content="Refresh" Click="OnRefreshClicked" />
+                    </StackPanel>
+                </Grid>
+
+                <local:ResponsiveGrid MinCellWidth="280" Gap="12" StretchLastRow="True">
+                    <local:ToggleTile x:Name="TaskbarImeSwitch"
+                                      Title="Show on the taskbar"
+                                      SwitchName="Show input method"
+                                      Toggled="OnBarImeToggled" />
+                    <local:ToggleTile x:Name="ImeBubbleSwitch"
+                                      Title="Bubble while the bar is hidden"
+                                      SwitchName="Input method bubble"
+                                      Toggled="OnImeBubbleToggled" />
+                    <local:ToggleTile x:Name="ImeAssistantMasterSwitch"
+                                      Title="Enable extended IME assistant"
+                                      SwitchName="Enable extended IME assistant"
+                                      Toggled="OnMasterAssistantToggled"
+                                      Note="Turns on InputTip-grade cursor skins, caret badges, overlays, window borders, and auto-switch rules." />
+                </local:ResponsiveGrid>
+            </StackPanel>
+        </Border>
+
+        <!-- Sub-module Sections (all sections stacked vertically) -->
+        <StackPanel x:Name="AssistantBody" Spacing="26">
+            <!-- 1. Detection & General Controls -->
+            <StackPanel Spacing="10">
+                <TextBlock Text="Detection" Style="{StaticResource SectionStyle}" />
+                <StackPanel x:Name="PanelDetection" Spacing="16">
+                <Border Style="{StaticResource TileStyle}">
+                    <StackPanel Spacing="14">
+                        <TextBlock Text="State detection &amp; switching" Style="{StaticResource RowTitleStyle}" />
+                        <local:ResponsiveGrid MinCellWidth="240" Gap="12" StretchLastRow="True">
+                            <ComboBox x:Name="DetectionModeCombo" Header="Detection mode" HorizontalAlignment="Stretch"
+                                      SelectionChanged="OnDetectionOptionChanged" />
+                            <ComboBox x:Name="BaseStateCombo" Header="Fallback base state" HorizontalAlignment="Stretch"
+                                      SelectionChanged="OnDetectionOptionChanged" />
+                            <ComboBox x:Name="SwitchMethodCombo" Header="Default switch method" HorizontalAlignment="Stretch"
+                                      SelectionChanged="OnDetectionOptionChanged" />
+                        </local:ResponsiveGrid>
+
+                        <StackPanel Spacing="4">
+                            <Grid>
+                                <TextBlock Text="IME query timeout (ms)" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                <TextBlock x:Name="TimeoutValueText" Style="{StaticResource ValueStyle}" HorizontalAlignment="Right" />
+                            </Grid>
+                            <Slider x:Name="TimeoutSlider" Style="{StaticResource SliderStyle}" ValueChanged="OnTimeoutChanged" />
+                        </StackPanel>
+
+                        <local:ResponsiveGrid MinCellWidth="260" Gap="10" StretchLastRow="True">
+                            <local:ToggleTile x:Name="KeepCapsStateSwitch" Title="Keep CapsLock on state switch"
+                                              SwitchName="Keep CapsLock on state switch" Toggled="OnDetectionSwitchToggled" />
+                            <local:ToggleTile x:Name="KeepCapsKbdSwitch" Title="Keep CapsLock on layout switch"
+                                              SwitchName="Keep CapsLock on layout switch" Toggled="OnDetectionSwitchToggled" />
+                            <local:ToggleTile x:Name="ExportStateSwitch" Title="Export state file"
+                                              SwitchName="Export state file" Toggled="OnDetectionSwitchToggled"
+                                              Note="Writes CN/EN state changes to a temporary file for external editor plugins." />
+                            <local:ToggleTile x:Name="DebugStateSwitch" Title="Show live state codes"
+                                              SwitchName="Show live state codes" Toggled="OnDetectionSwitchToggled"
+                                              Note="Displays openStatus and conversionMode codes in a corner badge." />
+                            <local:ToggleTile x:Name="DebugCaptureSwitch" Title="Show caret capture engine"
+                                              SwitchName="Show caret capture engine" Toggled="OnDetectionSwitchToggled"
+                                              Note="Shows which engine (GUI, UIA, MSAA, WPF, JAB) located the active caret." />
+                        </local:ResponsiveGrid>
+
+                        <TextBox x:Name="ExportPathBox" Header="State export file path" LostFocus="OnExportPathLostFocus" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource TileStyle}">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Custom IME state rules (used in Custom detection mode)" Style="{StaticResource RowTitleStyle}" />
+                        <local:ResponsiveGrid MinCellWidth="160" Gap="10" StretchLastRow="True">
+                            <TextBox x:Name="CustomOpenInput" Header="openStatus rule (oddNum, evenNum, 0/1)" />
+                            <TextBox x:Name="CustomConvInput" Header="conversionMode rule (oddNum, 1025)" />
+                            <ComboBox x:Name="CustomStateInput" Header="Mapped state" HorizontalAlignment="Stretch" />
+                        </local:ResponsiveGrid>
+                        <Button x:Name="AddCustomRuleBtn" Content="Add custom rule" Click="OnAddCustomRuleClicked" />
+                        <StackPanel x:Name="CustomRulesList" Spacing="8" />
+                    </StackPanel>
+                </Border>
+                </StackPanel>
+            </StackPanel>
+
+            <!-- 2. Cursor Themes -->
+            <StackPanel Spacing="10">
+                <TextBlock Text="Cursor skins" Style="{StaticResource SectionStyle}" />
+                <StackPanel x:Name="PanelCursors" Spacing="16">
+                <Border Style="{StaticResource TileStyle}">
+                    <StackPanel Spacing="14">
+                        <local:ResponsiveGrid MinCellWidth="280" Gap="12" StretchLastRow="True">
+                            <local:ToggleTile x:Name="CursorThemeEnabledSwitch" Title="Switch mouse cursors by IME state"
+                                              SwitchName="Switch mouse cursors by IME state" Toggled="OnCursorThemeToggled" />
+                            <local:ToggleTile x:Name="OnlyIBeamSwitch" Title="Only replace I-Beam text cursor"
+                                              SwitchName="Only replace I-Beam text cursor" Toggled="OnCursorThemeToggled" />
+                        </local:ResponsiveGrid>
+
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Button x:Name="ImportCursorFolderBtn" Style="{StaticResource PrimaryButtonStyle}"
+                                    Content="Import cursor folder" Click="OnImportCursorFolderClicked" />
+                            <Button x:Name="ImportCursorZipBtn" Content="Import cursor .zip" Click="OnImportCursorZipClicked" />
+                            <Button x:Name="OpenCursorsFolderBtn" Content="Open folder" Click="OnOpenCursorsDirClicked" />
+                            <Button x:Name="RestoreCursorsBtn" Content="Restore system cursors" Click="OnRestoreCursorsClicked" />
+                        </StackPanel>
+
+                        <local:ResponsiveGrid MinCellWidth="220" Gap="12" StretchLastRow="True">
+                            <ComboBox x:Name="CursorPackCN" Header="Chinese (CN)" HorizontalAlignment="Stretch" Tag="0" SelectionChanged="OnCursorPackChanged" />
+                            <ComboBox x:Name="CursorPackEN" Header="English IME (EN)" HorizontalAlignment="Stretch" Tag="1" SelectionChanged="OnCursorPackChanged" />
+                            <ComboBox x:Name="CursorPackCaps" Header="CapsLock" HorizontalAlignment="Stretch" Tag="2" SelectionChanged="OnCursorPackChanged" />
+                            <ComboBox x:Name="CursorPackUS" Header="English keyboard (US)" HorizontalAlignment="Stretch" Tag="3" SelectionChanged="OnCursorPackChanged" />
+                            <ComboBox x:Name="CursorPackJP" Header="Japanese (JP)" HorizontalAlignment="Stretch" Tag="4" SelectionChanged="OnCursorPackChanged" />
+                            <ComboBox x:Name="CursorPackKR" Header="Korean (KR)" HorizontalAlignment="Stretch" Tag="5" SelectionChanged="OnCursorPackChanged" />
+                        </local:ResponsiveGrid>
+                        <TextBlock x:Name="CursorImportStatusText" Style="{StaticResource FootnoteStyle}" Visibility="Collapsed" />
+                    </StackPanel>
+                </Border>
+                </StackPanel>
+            </StackPanel>
+
+            <!-- 3. Caret & Cursor Follower Symbols -->
+            <StackPanel Spacing="10">
+                <TextBlock Text="Caret &amp; cursor" Style="{StaticResource SectionStyle}" />
+                <StackPanel x:Name="PanelSymbols" Spacing="16">
+                <Border Style="{StaticResource TileStyle}">
+                    <StackPanel Spacing="14">
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Symbol badge target" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center" />
+                            <local:SegmentTrack Grid.Column="1">
+                                <RadioButton x:Name="EditCaretRadio" GroupName="sym_target" Content="Text caret" Tag="caret" IsChecked="True"
+                                             Style="{StaticResource SegmentStyle}" Checked="OnSymbolTargetChecked" />
+                                <RadioButton x:Name="EditCursorRadio" GroupName="sym_target" Content="Mouse pointer" Tag="cursor"
+                                             Style="{StaticResource SegmentStyle}" Checked="OnSymbolTargetChecked" />
+                            </local:SegmentTrack>
+                        </Grid>
+
+                        <local:ResponsiveGrid MinCellWidth="200" Gap="12" StretchLastRow="True">
+                            <ComboBox x:Name="SymTypeCombo" Header="Display style" HorizontalAlignment="Stretch" SelectionChanged="OnSymbolOptionChanged" />
+                            <ComboBox x:Name="SymOriginYCombo" Header="Caret anchor Y" HorizontalAlignment="Stretch" SelectionChanged="OnSymbolOptionChanged" />
+                            <ComboBox x:Name="SymCornerCombo" Header="Corner style" HorizontalAlignment="Stretch" SelectionChanged="OnSymbolOptionChanged" />
+                            <ComboBox x:Name="SymShowModeCombo" Header="App filter mode" HorizontalAlignment="Stretch" SelectionChanged="OnSymbolOptionChanged" />
+                        </local:ResponsiveGrid>
+
+                        <StackPanel Spacing="4">
+                            <Grid>
+                                <TextBlock Text="Idle auto-hide delay (ms, 0 = stay visible)" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                <TextBlock x:Name="SymHideDelayText" Style="{StaticResource ValueStyle}" HorizontalAlignment="Right" />
+                            </Grid>
+                            <Slider x:Name="SymHideDelaySlider" Style="{StaticResource SliderStyle}" ValueChanged="OnSymbolSliderChanged" />
+                        </StackPanel>
+
+                        <local:ToggleTile x:Name="SymJabSwitch" Title="Enable JAB / JetBrains IDE caret bridge"
+                                          SwitchName="Enable JAB caret bridge" Toggled="OnSymbolJabToggled"
+                                          Note="Opt-in support for IntelliJ, PyCharm, CLion, and Java apps when WindowsAccessBridge-64.dll is available." />
+
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox x:Name="SymStateSelectCombo" Header="Configure state" HorizontalAlignment="Stretch" SelectionChanged="OnSymStateSelected" />
+                            <Button x:Name="ImportSymImageBtn" Grid.Column="1" VerticalAlignment="Bottom" Content="Import symbol image" Click="OnImportSymbolImageClicked" />
+                            <Button x:Name="OpenSymDirBtn" Grid.Column="2" VerticalAlignment="Bottom" Content="Open folder" Click="OnOpenSymbolsDirClicked" />
+                        </Grid>
+
+                        <local:ResponsiveGrid MinCellWidth="180" Gap="10" StretchLastRow="True">
+                            <TextBox x:Name="SymTextBox" Header="Text label" LostFocus="OnSymStyleLostFocus" />
+                            <TextBox x:Name="SymTextColorBox" Header="Text color (0xRRGGBB)" LostFocus="OnSymStyleLostFocus" />
+                            <TextBox x:Name="SymBgColorBox" Header="Shape / fill color (0xRRGGBB)" LostFocus="OnSymStyleLostFocus" />
+                            <ComboBox x:Name="SymPicCombo" Header="Picture asset" HorizontalAlignment="Stretch" SelectionChanged="OnSymPicChanged" />
+                            <TextBox x:Name="SymSizeBox" Header="Font size / shape width" LostFocus="OnSymStyleLostFocus" />
+                            <TextBox x:Name="SymHeightBox" Header="Shape / picture height" LostFocus="OnSymStyleLostFocus" />
+                            <TextBox x:Name="SymOffXBox" Header="Offset X (px)" LostFocus="OnSymStyleLostFocus" />
+                            <TextBox x:Name="SymOffYBox" Header="Offset Y (px)" LostFocus="OnSymStyleLostFocus" />
+                            <TextBox x:Name="SymOpacityBox" Header="Opacity (16..255)" LostFocus="OnSymStyleLostFocus" />
+                        </local:ResponsiveGrid>
+
+                        <Border Background="{ThemeResource PageBrush}" CornerRadius="14" Padding="12">
+                            <StackPanel Spacing="10">
+                                <TextBlock Text="Filter list (Blacklist / Whitelist) &amp; per-app / engine rules" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                <local:ResponsiveGrid MinCellWidth="160" Gap="8" StretchLastRow="True">
+                                    <TextBox x:Name="SymFilterProcInput" Header="Process regex" PlaceholderText="Code\.exe" />
+                                    <ComboBox x:Name="SymFilterCondCombo" Header="Condition" HorizontalAlignment="Stretch" />
+                                    <TextBox x:Name="SymFilterClassInput" Header="Window class" />
+                                    <TextBox x:Name="SymFilterTitleInput" Header="Window title" />
+                                </local:ResponsiveGrid>
+                                <Button x:Name="AddSymFilterBtn" Content="Add app filter rule" Click="OnAddSymFilterClicked" />
+                                <StackPanel x:Name="SymFilterList" Spacing="6" />
+
+                                <local:ResponsiveGrid MinCellWidth="150" Gap="8" StretchLastRow="True">
+                                    <TextBox x:Name="WinOffProcInput" Header="App offset process" />
+                                    <TextBox x:Name="WinOffXInput" Header="Offset X" Text="0" />
+                                    <TextBox x:Name="WinOffYInput" Header="Offset Y" Text="0" />
+                                    <TextBox x:Name="CaptureProcInput" Header="Capture process" PlaceholderText="Code\.exe" />
+                                    <TextBox x:Name="CaptureChainInput" Header="Capture chain" PlaceholderText="UIA&gt;GUI&gt;MSAA" />
+                                </local:ResponsiveGrid>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button x:Name="AddWinOffBtn" Content="Add app offset" Click="OnAddWindowOffsetClicked" />
+                                    <Button x:Name="AddCaptureBtn" Content="Add capture rule" Click="OnAddCaptureRuleClicked" />
+                                </StackPanel>
+                                <StackPanel x:Name="SymAdvancedRulesList" Spacing="6" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+                </StackPanel>
+            </StackPanel>
+
+            <!-- 4. Floating Overlay & Active Window Border -->
+            <StackPanel Spacing="10">
+                <TextBlock Text="Overlay &amp; border" Style="{StaticResource SectionStyle}" />
+                <StackPanel x:Name="PanelOverlayBorder" Spacing="16">
+                <Border Style="{StaticResource TileStyle}">
+                    <StackPanel Spacing="14">
+                        <TextBlock Text="Floating status overlay" Style="{StaticResource RowTitleStyle}" />
+                        <local:ResponsiveGrid MinCellWidth="240" Gap="10" StretchLastRow="True">
+                            <local:ToggleTile x:Name="OverlayEnabledSwitch" Title="Show floating status overlay"
+                                              SwitchName="Show floating status overlay" Toggled="OnOverlaySwitchToggled" />
+                            <local:ToggleTile x:Name="OverlayGlassSwitch" Title="Liquid Glass style"
+                                              SwitchName="Liquid Glass overlay style" Toggled="OnOverlaySwitchToggled" />
+                            <local:ToggleTile x:Name="OverlayFocusScreenSwitch" Title="Only show on focused display"
+                                              SwitchName="Overlay only focused screen" Toggled="OnOverlaySwitchToggled" />
+                        </local:ResponsiveGrid>
+
+                        <local:ResponsiveGrid MinCellWidth="180" Gap="10" StretchLastRow="True">
+                            <ComboBox x:Name="OverlayAnimCombo" Header="Animation" HorizontalAlignment="Stretch" SelectionChanged="OnOverlayOptionChanged" />
+                            <ComboBox x:Name="OverlayCornerCombo" Header="Corner style" HorizontalAlignment="Stretch" SelectionChanged="OnOverlayOptionChanged" />
+                            <ComboBox x:Name="OverlayShowModeCombo" Header="App filter mode" HorizontalAlignment="Stretch" SelectionChanged="OnOverlayOptionChanged" />
+                            <ComboBox x:Name="OverlayStateCombo" Header="Configure state" HorizontalAlignment="Stretch" SelectionChanged="OnOverlayStateSelected" />
+                        </local:ResponsiveGrid>
+
+                        <StackPanel Spacing="4">
+                            <Grid>
+                                <TextBlock Text="Overlay hide delay (ms)" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                <TextBlock x:Name="OverlayHideDelayText" Style="{StaticResource ValueStyle}" HorizontalAlignment="Right" />
+                            </Grid>
+                            <Slider x:Name="OverlayHideDelaySlider" Style="{StaticResource SliderStyle}" ValueChanged="OnOverlaySliderChanged" />
+                        </StackPanel>
+
+                        <local:ResponsiveGrid MinCellWidth="160" Gap="8" StretchLastRow="True">
+                            <CheckBox x:Name="OvReshowProcCheck" Content="Reshow on process change" Checked="OnOverlayCheckChanged" Unchecked="OnOverlayCheckChanged" />
+                            <CheckBox x:Name="OvReshowTitleCheck" Content="Reshow on title change" Checked="OnOverlayCheckChanged" Unchecked="OnOverlayCheckChanged" />
+                            <CheckBox x:Name="OvReshowClassCheck" Content="Reshow on class change" Checked="OnOverlayCheckChanged" Unchecked="OnOverlayCheckChanged" />
+                            <CheckBox x:Name="OvNormalCheck" Content="Show in normal windows" Checked="OnOverlayCheckChanged" Unchecked="OnOverlayCheckChanged" />
+                            <CheckBox x:Name="OvMaxCheck" Content="Show in maximized" Checked="OnOverlayCheckChanged" Unchecked="OnOverlayCheckChanged" />
+                            <CheckBox x:Name="OvFullCheck" Content="Show in fullscreen" Checked="OnOverlayCheckChanged" Unchecked="OnOverlayCheckChanged" />
+                        </local:ResponsiveGrid>
+
+                        <local:ResponsiveGrid MinCellWidth="180" Gap="10" StretchLastRow="True">
+                            <TextBox x:Name="OvTextBox" Header="Overlay text" LostFocus="OnOverlayStyleLostFocus" />
+                            <ComboBox x:Name="OvPosCombo" Header="Anchor position" HorizontalAlignment="Stretch" SelectionChanged="OnOverlayPosChanged" />
+                            <TextBox x:Name="OvBgColorBox" Header="Accent / fill color (0xRRGGBB)" LostFocus="OnOverlayStyleLostFocus" />
+                            <TextBox x:Name="OvTextColorBox" Header="Text color (0xRRGGBB)" LostFocus="OnOverlayStyleLostFocus" />
+                            <TextBox x:Name="OvSizeBox" Header="Font size" LostFocus="OnOverlayStyleLostFocus" />
+                            <TextBox x:Name="OvOffXBox" Header="Offset X" LostFocus="OnOverlayStyleLostFocus" />
+                            <TextBox x:Name="OvOffYBox" Header="Offset Y" LostFocus="OnOverlayStyleLostFocus" />
+                            <TextBox x:Name="OvOpacityBox" Header="Opacity (16..255)" LostFocus="OnOverlayStyleLostFocus" />
+                        </local:ResponsiveGrid>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource TileStyle}">
+                    <StackPanel Spacing="14">
+                        <TextBlock Text="Active window colored border" Style="{StaticResource RowTitleStyle}" />
+                        <local:ToggleTile x:Name="BorderEnabledSwitch" Title="Enable active window IME border"
+                                          SwitchName="Enable active window IME border" Toggled="OnBorderSwitchToggled"
+                                          Note="Recolors DWM border on normal windows and draws slim edge strips when maximized or fullscreen." />
+                        <local:ResponsiveGrid MinCellWidth="180" Gap="10" StretchLastRow="True">
+                            <ComboBox x:Name="BorderShowModeCombo" Header="App filter mode" HorizontalAlignment="Stretch" SelectionChanged="OnBorderOptionChanged" />
+                            <ComboBox x:Name="BorderStateCombo" Header="Configure state" HorizontalAlignment="Stretch" SelectionChanged="OnBorderStateSelected" />
+                            <TextBox x:Name="BorderStateColorBox" Header="State border color (0xRRGGBB)" LostFocus="OnBorderStyleLostFocus" />
+                            <TextBox x:Name="BorderStateWidthBox" Header="Strip width (px)" LostFocus="OnBorderStyleLostFocus" />
+                            <TextBox x:Name="BorderPinnedColorBox" Header="Pinned window border color" LostFocus="OnBorderStyleLostFocus" />
+                            <TextBox x:Name="BorderPinnedWidthBox" Header="Pinned strip width (px)" LostFocus="OnBorderStyleLostFocus" />
+                            <TextBox x:Name="BorderHideDelayBox" Header="Auto-hide delay (ms, 0 = always)" LostFocus="OnBorderStyleLostFocus" />
+                        </local:ResponsiveGrid>
+                        <local:ResponsiveGrid MinCellWidth="150" Gap="8" StretchLastRow="True">
+                            <CheckBox x:Name="BdNormalCheck" Content="Normal windows" Checked="OnBorderCheckChanged" Unchecked="OnBorderCheckChanged" />
+                            <CheckBox x:Name="BdMaxCheck" Content="Maximized windows" Checked="OnBorderCheckChanged" Unchecked="OnBorderCheckChanged" />
+                            <CheckBox x:Name="BdFullCheck" Content="Fullscreen windows" Checked="OnBorderCheckChanged" Unchecked="OnBorderCheckChanged" />
+                            <CheckBox x:Name="BdMaxTopCheck" Content="Max: Top edge" Checked="OnBorderCheckChanged" Unchecked="OnBorderCheckChanged" />
+                            <CheckBox x:Name="BdMaxBottomCheck" Content="Max: Bottom edge" Checked="OnBorderCheckChanged" Unchecked="OnBorderCheckChanged" />
+                            <CheckBox x:Name="BdMaxLeftCheck" Content="Max: Left edge" Checked="OnBorderCheckChanged" Unchecked="OnBorderCheckChanged" />
+                            <CheckBox x:Name="BdMaxRightCheck" Content="Max: Right edge" Checked="OnBorderCheckChanged" Unchecked="OnBorderCheckChanged" />
+                        </local:ResponsiveGrid>
+                    </StackPanel>
+                </Border>
+                </StackPanel>
+            </StackPanel>
+
+            <!-- 5. Window & Hotkey Automation Rules -->
+            <StackPanel Spacing="10">
+                <TextBlock Text="Rules &amp; hotkeys" Style="{StaticResource SectionStyle}" />
+                <StackPanel x:Name="PanelRules" Spacing="16">
+                <Border Style="{StaticResource TileStyle}">
+                    <StackPanel Spacing="12">
+                        <local:ToggleTile x:Name="WindowRulesSwitch" Title="Enable window automation rules"
+                                          SwitchName="Enable window automation rules" Toggled="OnRulesSwitchToggled"
+                                          Note="Automatically switch IME state, keyboard layout, or topmost state based on active app, idle time, text patterns, or key sequences." />
+                        <local:ResponsiveGrid MinCellWidth="180" Gap="10" StretchLastRow="True">
+                            <TextBox x:Name="WinRuleProcInput" Header="Process regex" PlaceholderText="Code\.exe|wt\.exe" />
+                            <ComboBox x:Name="WinRuleCondCombo" Header="Condition / monitor" HorizontalAlignment="Stretch" />
+                            <ComboBox x:Name="WinRuleTriggerCombo" Header="Trigger action" HorizontalAlignment="Stretch" />
+                            <TextBox x:Name="WinRuleExtraInput" Header="Class / Title / Idle ms / Regex / Seq" />
+                            <TextBox x:Name="WinRulePriorityInput" Header="Priority weight" Text="0" />
+                        </local:ResponsiveGrid>
+                        <Button x:Name="AddWinRuleBtn" Content="Add window rule" Click="OnAddWindowRuleClicked" />
+                        <StackPanel x:Name="WindowRulesList" Spacing="8" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource TileStyle}">
+                    <StackPanel Spacing="12">
+                        <local:ToggleTile x:Name="HotkeyRulesSwitch" Title="Enable custom hotkey rules"
+                                          SwitchName="Enable custom hotkey rules" Toggled="OnRulesSwitchToggled"
+                                          Note="Supports Ctrl+Alt+Key combinations and solo Shift release (LShift Up / RShift Up) globally or scoped per app." />
+                        <local:ResponsiveGrid MinCellWidth="180" Gap="10" StretchLastRow="True">
+                            <TextBox x:Name="HkRuleKeyInput" Header="Hotkey (e.g. LShift Up or Ctrl+Alt+I)" />
+                            <ComboBox x:Name="HkRuleTriggerCombo" Header="Trigger action" HorizontalAlignment="Stretch" />
+                            <TextBox x:Name="HkRuleProcInput" Header="Optional process scope regex" />
+                        </local:ResponsiveGrid>
+                        <Button x:Name="AddHkRuleBtn" Content="Add hotkey rule" Click="OnAddHotkeyRuleClicked" />
+                        <StackPanel x:Name="HotkeyRulesList" Spacing="8" />
+                    </StackPanel>
+                </Border>
+                </StackPanel>
+            </StackPanel>
+
+            <!-- 6. Tools, Stats & Reset -->
+            <StackPanel Spacing="10">
+                <TextBlock Text="Tools &amp; stats" Style="{StaticResource SectionStyle}" />
+                <StackPanel x:Name="PanelTools" Spacing="16">
+                <Border Style="{StaticResource TileStyle}">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Window inspector &amp; keystroke statistics" Style="{StaticResource RowTitleStyle}" />
+                        <local:ToggleTile x:Name="KeyStatsSwitch" Title="Count daily valid keystrokes"
+                                          SwitchName="Count daily valid keystrokes" Toggled="OnKeyStatsToggled"
+                                          Note="Stores daily non-synthetic key counts locally in ime_stats.json." />
+                        <TextBlock x:Name="KeyStatsSummaryText" Style="{StaticResource TitleStyle}" FontSize="17" />
+                        <StackPanel x:Name="KeyStatsHistoryList" Spacing="4" />
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Button x:Name="ToolsOpenPickerBtn" Content="Open floating window picker" Click="OnTogglePickerClicked" />
+                            <Button x:Name="ToolsResetBtn" Content="Reset IME assistant defaults" Click="OnResetDefaultsClicked" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                </StackPanel>
+            </StackPanel>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

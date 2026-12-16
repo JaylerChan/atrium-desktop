@@ -31,6 +31,25 @@ bool HasPendingUserInput()
     return PeekMessageW(&msg, nullptr, WM_KEYFIRST, WM_KEYLAST, PM_NOREMOVE) || PeekMessageW(&msg, nullptr, WM_MOUSEFIRST, WM_MOUSELAST, PM_NOREMOVE);
 }
 
+int64_t QpcNow()
+{
+    LARGE_INTEGER v{};
+    QueryPerformanceCounter(&v);
+    return v.QuadPart;
+}
+
+double QpcDeltaMs(int64_t start, int64_t end)
+{
+    if (start <= 0 || end <= start)
+        return 0.0;
+    static const double invFreqMs = [] {
+        LARGE_INTEGER f{};
+        QueryPerformanceFrequency(&f);
+        return f.QuadPart > 0 ? 1000.0 / double(f.QuadPart) : 0.0;
+    }();
+    return double(end - start) * invFreqMs;
+}
+
 } // namespace
 
 // ---- Surface -----------------------------------------------------------------
@@ -267,6 +286,31 @@ void Surface::SetGlassless(bool on)
     Invalidate();
 }
 
+void Surface::SetClickThrough(bool on)
+{
+    if (clickThrough_ == on)
+        return;
+    clickThrough_ = on;
+    if (!hwnd_)
+        return;
+    LONG_PTR ex = GetWindowLongPtrW(hwnd_, GWL_EXSTYLE);
+    if (on) {
+        const bool hadLayered = (ex & WS_EX_LAYERED) != 0;
+        ex |= WS_EX_TRANSPARENT | WS_EX_LAYERED;
+        SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, ex);
+        if (!hadLayered)
+            SetLayeredWindowAttributes(hwnd_, 0, 255, LWA_ALPHA);
+    } else {
+        ex &= ~WS_EX_TRANSPARENT;
+        SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, ex);
+    }
+    if (desktopLayer_) {
+        SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    } else {
+        SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+    }
+}
+
 void Surface::Ripple(float x, float y)
 {
     int inset = InsetPx();
@@ -300,7 +344,7 @@ bool Surface::HandleMouse(UINT m, LPARAM& l)
     return false;
 }
 
-bool Surface::HandleFrameMessage(UINT m, WPARAM w)
+bool Surface::HandleFrameMessage(UINT m, WPARAM w, LPARAM l)
 {
     switch (m) {
     case WM_TIMER:
@@ -320,10 +364,18 @@ bool Surface::HandleFrameMessage(UINT m, WPARAM w)
         return false;
     case WM_SURFACE_FRAME:
         if (visible_) {
-            if (HasPendingUserInput())
+            const int64_t pumpPostQpc = static_cast<int64_t>(l);
+            if (HasPendingUserInput()) {
+                pendingPumpPostQpc_ = pumpPostQpc;
                 InvalidateRect(hwnd_, nullptr, FALSE);
-            else
+            } else {
+                const int64_t nowQpc = QpcNow();
+                dwmWaitMs_ = QpcDeltaMs(frameWantQpc_, pumpPostQpc);
+                queueWaitMs_ = QpcDeltaMs(pumpPostQpc, nowQpc);
+                frameWantQpc_ = 0;
+                pendingPumpPostQpc_ = 0;
                 Paint();
+            }
         }
         return true;
     case WM_GLASS_PRESENTED:
@@ -353,7 +405,7 @@ LRESULT CALLBACK Surface::Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         return DefWindowProcW(h, m, w, l);
     if (self->clickThrough_ && m == WM_NCHITTEST)
         return HTTRANSPARENT;
-    if (self->HandleFrameMessage(m, w))
+    if (self->HandleFrameMessage(m, w, l))
         return 0;
     if (self->HandleMouse(m, l))
         return 0;
@@ -368,6 +420,13 @@ LRESULT CALLBACK Surface::Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         PAINTSTRUCT ps{};
         BeginPaint(h, &ps);
         EndPaint(h, &ps);
+        if (self->pendingPumpPostQpc_ != 0) {
+            const int64_t nowQpc = QpcNow();
+            self->dwmWaitMs_ = QpcDeltaMs(self->frameWantQpc_, self->pendingPumpPostQpc_);
+            self->queueWaitMs_ = QpcDeltaMs(self->pendingPumpPostQpc_, nowQpc);
+            self->frameWantQpc_ = 0;
+            self->pendingPumpPostQpc_ = 0;
+        }
         self->Paint();
         return 0;
     }
@@ -536,10 +595,14 @@ void Surface::Move(RECT rect, bool keepZOrder)
     }
 }
 
-void Surface::RaiseTopmost()
+void Surface::RaiseTopmost(bool forceBounce)
 {
-    if (hwnd_ && !desktopLayer_)
-        SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    if (!hwnd_ || desktopLayer_)
+        return;
+    constexpr UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+    if (forceBounce)
+        SetWindowPos(hwnd_, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+    SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0, flags);
 }
 
 void Surface::ReserveResize(D2D1_SIZE_F sizeDip)
@@ -568,8 +631,14 @@ void Surface::Hide(bool animate)
     presentedWindow_ = {};
     nextResize_.reset();
     releaseResize_ = false;
+    frameWantQpc_ = 0;
+    pendingPumpPostQpc_ = 0;
+    dwmWaitMs_ = queueWaitMs_ = prepMs_ = presentMs_ = 0;
     shapesAnimating_ = false;
     burst_ = Burst{}; // time spent hidden is not an animation gap
+    frameWantQpc_ = 0;
+    pendingPumpPostQpc_ = 0;
+    dwmWaitMs_ = queueWaitMs_ = prepMs_ = presentMs_ = 0;
     if (!animate || !visual_ || !shared_) {
         FinishHide();
         return;
@@ -630,6 +699,9 @@ void Surface::ResetDevice()
     presentedWindow_ = {};
     nextResize_.reset();
     releaseResize_ = false;
+    frameWantQpc_ = 0;
+    pendingPumpPostQpc_ = 0;
+    dwmWaitMs_ = queueWaitMs_ = prepMs_ = presentMs_ = 0;
     d2d_ = nullptr;
     if (target_)
         target_->SetRoot(nullptr);
@@ -772,8 +844,10 @@ void Surface::PaintFrame()
         return;
     const auto size = BufferSize();
     int w = int(size.width), h = int(size.height);
+    const int64_t prepStart = QpcNow();
     if (!PrepareSwapTarget(w, h))
         return;
+    prepMs_ = QpcDeltaMs(prepStart, QpcNow());
     LARGE_INTEGER t0, t1, f;
     QueryPerformanceCounter(&t0);
     d2d_->SetTarget(backTarget_.get());
@@ -831,7 +905,9 @@ void Surface::Present()
         presentedWindow_ = window_;
     }
     presentPending_ = false;
+    const int64_t presStart = QpcNow();
     HRESULT hr = swap_->Present(0, 0);
+    presentMs_ = QpcDeltaMs(presStart, QpcNow());
     if (FAILED(hr)) {
         Log(L"surface: present failed 0x%08X, recreating", unsigned(hr));
         RecoverDevice();
@@ -843,9 +919,13 @@ void Surface::Present()
     double end = ClockMs();
     if (frameWanted_) {
         if (!burst_.frames)
-            burst_ = Burst{end, end, 0, 0, 0};
+            burst_ = Burst{end, end, 0, 0, 0, 0, 0, 0, 0};
         burst_.maxGap = std::max(burst_.maxGap, end - burst_.last);
         burst_.maxPaint = std::max(burst_.maxPaint, ms);
+        burst_.maxDwmWait = std::max(burst_.maxDwmWait, dwmWaitMs_);
+        burst_.maxQueueWait = std::max(burst_.maxQueueWait, queueWaitMs_);
+        burst_.maxPrep = std::max(burst_.maxPrep, prepMs_);
+        burst_.maxPresent = std::max(burst_.maxPresent, presentMs_);
         burst_.last = end;
         ++burst_.frames;
     } else if (burst_.frames) {
@@ -853,11 +933,16 @@ void Surface::Present()
             wchar_t title[64] = {};
             GetWindowTextW(hwnd_, title, 64);
             double span = end - burst_.start;
-            Log(L"surface: %s animated %d frames in %.0f ms (%.0f fps), longest gap %.1f ms, slowest paint %.1f ms", title, burst_.frames + 1, span,
-                span > 0 ? 1000.0 * burst_.frames / span : 0.0, std::max(burst_.maxGap, end - burst_.last), std::max(burst_.maxPaint, ms));
+            Log(L"surface: %s animated %d frames in %.0f ms (%.0f fps), longest gap %.1f ms, slowest paint %.1f ms "
+                L"(dwm %.1f, queue %.1f, prep %.1f, present %.1f)",
+                title, burst_.frames + 1, span, span > 0 ? 1000.0 * burst_.frames / span : 0.0,
+                std::max(burst_.maxGap, end - burst_.last), std::max(burst_.maxPaint, ms),
+                std::max(burst_.maxDwmWait, dwmWaitMs_), std::max(burst_.maxQueueWait, queueWaitMs_),
+                std::max(burst_.maxPrep, prepMs_), std::max(burst_.maxPresent, presentMs_));
         }
         burst_ = Burst{};
     }
+    dwmWaitMs_ = queueWaitMs_ = prepMs_ = presentMs_ = 0;
     if (nextResize_) {
         RECT next = *nextResize_;
         nextResize_.reset();
@@ -867,8 +952,10 @@ void Surface::Present()
         ReserveResize(D2D1::SizeF());
     if (onPresented)
         onPresented();
-    if (frameWanted_ && visible_)
+    if (frameWanted_ && visible_) {
+        frameWantQpc_ = QpcNow();
         FramePump::Get().Want(hwnd_);
+    }
 }
 
 } // namespace atrium

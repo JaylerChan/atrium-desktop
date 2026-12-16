@@ -324,8 +324,10 @@ void PaintCalendarLargeCell(Canvas& c, const WidgetWorld& w, const Pal& p, int f
     const int cell = lead + d - 1, row = cell / 7;
     const float x0 = gx + float(cell % 7) * cw, y0 = y + float(row) * rh, cx = x0 + cw / 2;
     const bool today = d == now.wDay, weekend = (first + cell % 7) % 7 >= 5;
-    if (today)
-        c.Fill(D2D1::RectF(cx - 18, y0 + 1, cx + 18, y0 + rh - 1), 10, p.blue);
+    if (today) {
+        const float pillHalf = std::min(cw * 0.42f, 28.f);
+        c.Fill(D2D1::RectF(cx - pillHalf, y0 + 1, cx + pillHalf, y0 + rh - 1), 10, p.blue);
+    }
     const D2D1_COLOR_F ink = today ? p.onAccent : weekend ? p.sub : p.text;
     c.Text(std::to_wstring(d), D2D1::RectF(x0, y0, x0 + cw, y0 + rh * 0.56f), 14, ink, today ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_SEMI_BOLD, 1);
     bool festival = false;
@@ -402,7 +404,7 @@ void PaintCalendarFace(Canvas& c, WidgetSize size, const WidgetWorld& w, const P
     const SYSTEMTIME& now = w.now;
     const int first = FirstWeekday();
     const int lead = (Weekday(now.wYear, now.wMonth, 1) - first + 7) % 7, days = DaysIn(now.wYear, now.wMonth);
-    if (size == WidgetSize::Large) {
+    if (size == WidgetSize::Large || size == WidgetSize::XLarge || size == WidgetSize::XXLarge) {
         PaintCalendarLarge(c, w, p, first, lead, days, fw, fh);
         return;
     }
@@ -807,7 +809,7 @@ Pal Face(Canvas& c, WidgetKind kind, WidgetMaterial material, const WidgetWorld&
         return GlassPal(c.theme);
     // One ink everywhere: the face, not the desktop, decides it.
     c.ink = {};
-    const D2D1_RECT_F all = D2D1::RectF(0, 0, WidgetWidth(WidgetSize::Large), WidgetHeight(WidgetSize::Large));
+    const D2D1_RECT_F all = D2D1::RectF(0, 0, WidgetWidth(WidgetSize::XXLarge), WidgetHeight(WidgetSize::XXLarge));
     if (material == WidgetMaterial::Dusk) {
         c.theme = Theme::For(false);
         c.theme.halo = Rgba(0x000000, 0.5f); // a deeper shadow under the white keeps it legible over bright glass
@@ -847,7 +849,7 @@ bool WidgetSupports(WidgetKind kind, WidgetSize size)
     case WidgetKind::Network:
     case WidgetKind::Clock:
     case WidgetKind::Digital:
-    case WidgetKind::System: return size != WidgetSize::Large;
+    case WidgetKind::System: return size == WidgetSize::Small || size == WidgetSize::Medium;
     default: return true;
     }
 }

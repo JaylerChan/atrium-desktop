@@ -60,10 +60,27 @@ bool ParseKind(const std::wstring& name, WidgetKind& kind);
 std::wstring ClampText(std::wstring text, size_t max);
 std::wstring LocalCity();
 
-inline const wchar_t* SizeName(WidgetSize s) { return s == WidgetSize::Small ? L"small" : s == WidgetSize::Medium ? L"medium" : L"large"; }
-inline WidgetSize ParseSize(const std::wstring& s) { return s == L"large" ? WidgetSize::Large : s == L"medium" ? WidgetSize::Medium : WidgetSize::Small; }
+inline const wchar_t* SizeName(WidgetSize s)
+{
+    switch (s) {
+    case WidgetSize::Small: return L"small";
+    case WidgetSize::Medium: return L"medium";
+    case WidgetSize::Large: return L"large";
+    case WidgetSize::XLarge: return L"xlarge";
+    case WidgetSize::XXLarge: return L"xxlarge";
+    }
+    return L"small";
+}
+inline WidgetSize ParseSize(const std::wstring& s)
+{
+    return s == L"xxlarge" ? WidgetSize::XXLarge :
+           s == L"xlarge"  ? WidgetSize::XLarge :
+           s == L"large"   ? WidgetSize::Large :
+           s == L"medium"  ? WidgetSize::Medium :
+                             WidgetSize::Small;
+}
 inline bool Editable(WidgetKind k) { return k == WidgetKind::Notes || k == WidgetKind::Reminders; }
-inline bool Resizable(WidgetKind k) { return WidgetSupports(k, WidgetSize::Medium) || WidgetSupports(k, WidgetSize::Large); }
+inline bool Resizable(WidgetKind k) { return WidgetMaxSize(k) != WidgetSize::Small; }
 
 } // namespace widget_detail
 

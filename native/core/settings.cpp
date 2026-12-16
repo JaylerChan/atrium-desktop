@@ -95,6 +95,7 @@ void ReadBarSettingsJson(const json::JsonObject& o, Settings& s)
     flag(L"notifyFullscreen", s.notifyFullscreen);
     flag(L"imeStatus", s.imeStatus);
     flag(L"imeBubble", s.imeBubble);
+    flag(L"imeAssistantEnabled", s.imeAssistantEnabled);
 }
 
 void ReadModuleSettingsJson(const json::JsonObject& o, Settings& s)
@@ -131,6 +132,10 @@ void ReadModuleSettingsJson(const json::JsonObject& o, Settings& s)
     flag(L"stageCloseButton", s.stageCloseButton);
     flag(L"stageScrollWrap", s.stageScrollWrap);
     flag(L"stageNotFullscreen", s.stageNotFullscreen);
+    flag(L"stageManualShelve", s.stageManualShelve);
+    flag(L"stageEdgeShelve", s.stageEdgeShelve);
+    flag(L"stageGenieEffect", s.stageGenieEffect);
+    flag(L"stageFreezeTrimMemory", s.stageFreezeTrimMemory);
     flag(L"hideTaskbar", s.hideTaskbar);
     flag(L"hideTaskbarKeepWindow", s.hideTaskbarKeepWindow);
     flag(L"genieMinimize", s.genieMinimize);
@@ -147,7 +152,109 @@ void ReadModuleSettingsJson(const json::JsonObject& o, Settings& s)
     flag(L"winKeyStart", s.winKeyStart);
     flag(L"winNumbers", s.winNumbers);
     flag(L"startOnLogin", s.startOnLogin);
+    flag(L"startupElevated", s.startupElevated);
+    flag(L"alwaysRunAsAdmin", s.alwaysRunAsAdmin);
     flag(L"autoUpdate", s.autoUpdate);
+    auto str = [&](const wchar_t* k, std::wstring& v) {
+        if (o.HasKey(k) && o.GetNamedValue(k).ValueType() == json::JsonValueType::String)
+            v = std::wstring(o.GetNamedString(k));
+    };
+    auto integer = [&](const wchar_t* k, int& v) {
+        if (o.HasKey(k) && o.GetNamedValue(k).ValueType() == json::JsonValueType::Number) {
+            const double raw = o.GetNamedNumber(k);
+            if (raw == raw)
+                v = static_cast<int>(std::lround(raw));
+        }
+    };
+    flag(L"statsOverlay", s.statsOverlay);
+    str(L"statsPlacement", s.statsPlacement);
+    flag(L"statsClickThrough", s.statsClickThrough);
+    str(L"statsGlassMode", s.statsGlassMode);
+    str(L"statsTheme", s.statsTheme);
+    integer(L"statsScale", s.statsScale);
+    integer(L"statsRefreshMs", s.statsRefreshMs);
+    flag(L"statsShowVram", s.statsShowVram);
+    flag(L"statsHotkeys", s.statsHotkeys);
+    flag(L"statsCustomPos", s.statsCustomPos);
+    integer(L"statsPosX", s.statsPosX);
+    integer(L"statsPosY", s.statsPosY);
+    flag(L"notifyCardsEnabled", s.notifyCardsEnabled);
+    flag(L"islandEnabled", s.islandEnabled);
+    flag(L"islandEmbedMenuBar", s.islandEmbedMenuBar);
+    flag(L"islandHoverExpand", s.islandHoverExpand);
+    flag(L"islandGenieEffect", s.islandGenieEffect);
+    integer(L"islandFontSize", s.islandFontSize);
+    integer(L"islandPreviewSeconds", s.islandPreviewSeconds);
+    flag(L"islandTranslateEnabled", s.islandTranslateEnabled);
+    str(L"islandTranslateCli", s.islandTranslateCli);
+    str(L"islandTranslateModel", s.islandTranslateModel);
+    str(L"islandTranslateEffort", s.islandTranslateEffort);
+    flag(L"islandTranslatePrewarm", s.islandTranslatePrewarm);
+    str(L"islandTranslateTarget", s.islandTranslateTarget);
+    flag(L"islandClipboardEnabled", s.islandClipboardEnabled);
+    integer(L"islandClipboardMax", s.islandClipboardMax);
+    integer(L"islandClipboardRetentionDays", s.islandClipboardRetentionDays);
+    flag(L"islandFileShelfEnabled", s.islandFileShelfEnabled);
+    integer(L"islandFileShelfCleanDays", s.islandFileShelfCleanDays);
+    flag(L"islandAgentEnabled", s.islandAgentEnabled);
+    flag(L"islandMailEnabled", s.islandMailEnabled);
+    str(L"islandMailProxy", s.islandMailProxy);
+    flag(L"islandScreenshotEnabled", s.islandScreenshotEnabled);
+    str(L"islandOffWorkTime", s.islandOffWorkTime);
+    flag(L"quickDropEnabled", s.quickDropEnabled);
+    str(L"quickDropAlias", s.quickDropAlias);
+    flag(L"quickDropAutoAccept", s.quickDropAutoAccept);
+    flag(L"cwEnabled", s.cwEnabled);
+    flag(L"cwEdgeHideEnabled", s.cwEdgeHideEnabled);
+    flag(L"cwEdgeHideLeft", s.cwEdgeHideLeft);
+    flag(L"cwEdgeHideRight", s.cwEdgeHideRight);
+    flag(L"cwEdgeHideTop", s.cwEdgeHideTop);
+    flag(L"cwEdgeHideBottom", s.cwEdgeHideBottom);
+    flag(L"cwEdgeHideShowHint", s.cwEdgeHideShowHint);
+    integer(L"cwEdgeHideSpeedMs", s.cwEdgeHideSpeedMs);
+    str(L"cwEdgeHideHotkey", s.cwEdgeHideHotkey);
+    str(L"cwEdgeHideRestoreAllHotkey", s.cwEdgeHideRestoreAllHotkey);
+    str(L"cwEdgeHideExclusions", s.cwEdgeHideExclusions);
+    flag(L"cwHotCornersEnabled", s.cwHotCornersEnabled);
+    flag(L"cwHotCornersShowHint", s.cwHotCornersShowHint);
+    integer(L"cwHotCornersDelayMs", s.cwHotCornersDelayMs);
+    integer(L"cwHotCornersSizePx", s.cwHotCornersSizePx);
+    str(L"cwHotCornersToggleHotkey", s.cwHotCornersToggleHotkey);
+    flag(L"cwGesturesEnabled", s.cwGesturesEnabled);
+    str(L"cwGesturesButton", s.cwGesturesButton);
+    flag(L"cwGesturesShowTrail", s.cwGesturesShowTrail);
+    str(L"cwGesturesToggleHotkey", s.cwGesturesToggleHotkey);
+    str(L"cwGesturesExclusions", s.cwGesturesExclusions);
+    flag(L"cwLayoutsEnabled", s.cwLayoutsEnabled);
+    str(L"cwLayoutsSaveHotkey", s.cwLayoutsSaveHotkey);
+    str(L"cwLayoutsRestoreLastHotkey", s.cwLayoutsRestoreLastHotkey);
+    flag(L"cwAltDragEnabled", s.cwAltDragEnabled);
+    str(L"cwAltDragModifier", s.cwAltDragModifier);
+    str(L"cwAltDragExclusions", s.cwAltDragExclusions);
+    flag(L"cwPinTopEnabled", s.cwPinTopEnabled);
+    flag(L"cwPinTopShowBadge", s.cwPinTopShowBadge);
+    str(L"cwPinTopHotkey", s.cwPinTopHotkey);
+    flag(L"cwPinWheelOpacity", s.cwPinWheelOpacity);
+    str(L"cwScreenshotHotkey", s.cwScreenshotHotkey);
+    str(L"cwQuickPinHotkey", s.cwQuickPinHotkey);
+    str(L"cwQuickOcrHotkey", s.cwQuickOcrHotkey);
+    str(L"cwQuickTranslateHotkey", s.cwQuickTranslateHotkey);
+    flag(L"cwQuickOcrAutoTranslate", s.cwQuickOcrAutoTranslate);
+    flag(L"cwSnapZonesEnabled", s.cwSnapZonesEnabled);
+    flag(L"cwSuppressSystemSnap", s.cwSuppressSystemSnap);
+    integer(L"cwSnapZonesGapPx", s.cwSnapZonesGapPx);
+    str(L"cwSnapZonesActiveLayoutId", s.cwSnapZonesActiveLayoutId);
+    flag(L"memCleanEnabled", s.memCleanEnabled);
+    flag(L"memCleanAutoEnabled", s.memCleanAutoEnabled);
+    integer(L"memCleanThresholdPercent", s.memCleanThresholdPercent);
+    integer(L"memCleanIntervalMinutes", s.memCleanIntervalMinutes);
+    integer(L"memCleanCooldownSeconds", s.memCleanCooldownSeconds);
+    flag(L"memCleanPauseInGame", s.memCleanPauseInGame);
+    flag(L"memCleanOnGameExit", s.memCleanOnGameExit);
+    flag(L"memCleanShowNotification", s.memCleanShowNotification);
+    str(L"memCleanProtectedProcesses", s.memCleanProtectedProcesses);
+    str(L"memCleanExtraGameProcesses", s.memCleanExtraGameProcesses);
+    str(L"memCleanHotkey", s.memCleanHotkey);
 }
 
 // An array of pinned apps under `key` (pins, menuBarApps); false when there is none.
@@ -390,6 +497,7 @@ void WriteSystemJson(const json::JsonObject& o, const Settings& s)
     str(L"statusStyle", s.statusStyle);
     flag(L"menuBar", s.menuBar);
     str(L"menuBarStyle", s.menuBarStyle);
+    num(L"menuBarFontSize", double(s.menuBarFontSize));
     WriteStringArrayJson(o, L"menuBarItems", s.menuBarItems);
     WriteStringArrayJson(o, L"controlModules", s.controlModules);
     str(L"dockDisplayMode", s.dockDisplayMode);
@@ -411,6 +519,7 @@ void WriteSystemJson(const json::JsonObject& o, const Settings& s)
     flag(L"notifyFullscreen", s.notifyFullscreen);
     flag(L"imeStatus", s.imeStatus);
     flag(L"imeBubble", s.imeBubble);
+    flag(L"imeAssistantEnabled", s.imeAssistantEnabled);
     flag(L"notifyListener", s.notifyListener);
     flag(L"notifyWeChat", s.notifyWeChat);
     flag(L"wechatBlockOfficial", s.wechatBlockOfficial);
@@ -444,6 +553,13 @@ void WriteSystemJson(const json::JsonObject& o, const Settings& s)
     flag(L"stageCloseButton", s.stageCloseButton);
     flag(L"stageScrollWrap", s.stageScrollWrap);
     flag(L"stageNotFullscreen", s.stageNotFullscreen);
+    flag(L"stageManualShelve", s.stageManualShelve);
+    flag(L"stageEdgeShelve", s.stageEdgeShelve);
+    flag(L"stageGenieEffect", s.stageGenieEffect);
+    o.SetNamedValue(L"stageFreezeBreathIntervalSec", json::JsonValue::CreateNumberValue(s.stageFreezeBreathIntervalSec));
+    o.SetNamedValue(L"stageFreezeBreathWakeMs", json::JsonValue::CreateNumberValue(s.stageFreezeBreathWakeMs));
+    flag(L"stageFreezeTrimMemory", s.stageFreezeTrimMemory);
+    str(L"stageFreezeHotkey", s.stageFreezeHotkey);
     WriteStringArrayJson(o, L"stageExcluded", s.stageExcluded);
     flag(L"hideTaskbar", s.hideTaskbar);
     flag(L"hideTaskbarKeepWindow", s.hideTaskbarKeepWindow);
@@ -460,7 +576,98 @@ void WriteSystemJson(const json::JsonObject& o, const Settings& s)
     flag(L"winNumbers", s.winNumbers);
     flag(L"startOnLogin", s.startOnLogin);
     str(L"startupMode", s.startupMode);
+    flag(L"startupElevated", s.startupElevated);
+    flag(L"alwaysRunAsAdmin", s.alwaysRunAsAdmin);
     flag(L"autoUpdate", s.autoUpdate);
+    flag(L"statsOverlay", s.statsOverlay);
+    str(L"statsPlacement", s.statsPlacement);
+    flag(L"statsClickThrough", s.statsClickThrough);
+    str(L"statsGlassMode", s.statsGlassMode);
+    str(L"statsTheme", s.statsTheme);
+    o.SetNamedValue(L"statsScale", json::JsonValue::CreateNumberValue(s.statsScale));
+    o.SetNamedValue(L"statsRefreshMs", json::JsonValue::CreateNumberValue(s.statsRefreshMs));
+    flag(L"statsShowVram", s.statsShowVram);
+    flag(L"statsHotkeys", s.statsHotkeys);
+    flag(L"statsCustomPos", s.statsCustomPos);
+    o.SetNamedValue(L"statsPosX", json::JsonValue::CreateNumberValue(s.statsPosX));
+    o.SetNamedValue(L"statsPosY", json::JsonValue::CreateNumberValue(s.statsPosY));
+    flag(L"notifyCardsEnabled", s.notifyCardsEnabled);
+    flag(L"islandEnabled", s.islandEnabled);
+    flag(L"islandEmbedMenuBar", s.islandEmbedMenuBar);
+    flag(L"islandHoverExpand", s.islandHoverExpand);
+    flag(L"islandGenieEffect", s.islandGenieEffect);
+    o.SetNamedValue(L"islandFontSize", json::JsonValue::CreateNumberValue(s.islandFontSize));
+    o.SetNamedValue(L"islandPreviewSeconds", json::JsonValue::CreateNumberValue(s.islandPreviewSeconds));
+    flag(L"islandTranslateEnabled", s.islandTranslateEnabled);
+    str(L"islandTranslateCli", s.islandTranslateCli);
+    str(L"islandTranslateModel", s.islandTranslateModel);
+    str(L"islandTranslateEffort", s.islandTranslateEffort);
+    flag(L"islandTranslatePrewarm", s.islandTranslatePrewarm);
+    str(L"islandTranslateTarget", s.islandTranslateTarget);
+    flag(L"islandClipboardEnabled", s.islandClipboardEnabled);
+    o.SetNamedValue(L"islandClipboardMax", json::JsonValue::CreateNumberValue(s.islandClipboardMax));
+    o.SetNamedValue(L"islandClipboardRetentionDays", json::JsonValue::CreateNumberValue(s.islandClipboardRetentionDays));
+    flag(L"islandFileShelfEnabled", s.islandFileShelfEnabled);
+    o.SetNamedValue(L"islandFileShelfCleanDays", json::JsonValue::CreateNumberValue(s.islandFileShelfCleanDays));
+    flag(L"islandAgentEnabled", s.islandAgentEnabled);
+    flag(L"islandMailEnabled", s.islandMailEnabled);
+    str(L"islandMailProxy", s.islandMailProxy);
+    flag(L"islandScreenshotEnabled", s.islandScreenshotEnabled);
+    str(L"islandOffWorkTime", s.islandOffWorkTime);
+    flag(L"quickDropEnabled", s.quickDropEnabled);
+    str(L"quickDropAlias", s.quickDropAlias);
+    flag(L"quickDropAutoAccept", s.quickDropAutoAccept);
+    flag(L"cwEnabled", s.cwEnabled);
+    flag(L"cwEdgeHideEnabled", s.cwEdgeHideEnabled);
+    flag(L"cwEdgeHideLeft", s.cwEdgeHideLeft);
+    flag(L"cwEdgeHideRight", s.cwEdgeHideRight);
+    flag(L"cwEdgeHideTop", s.cwEdgeHideTop);
+    flag(L"cwEdgeHideBottom", s.cwEdgeHideBottom);
+    flag(L"cwEdgeHideShowHint", s.cwEdgeHideShowHint);
+    o.SetNamedValue(L"cwEdgeHideSpeedMs", json::JsonValue::CreateNumberValue(s.cwEdgeHideSpeedMs));
+    str(L"cwEdgeHideHotkey", s.cwEdgeHideHotkey);
+    str(L"cwEdgeHideRestoreAllHotkey", s.cwEdgeHideRestoreAllHotkey);
+    str(L"cwEdgeHideExclusions", s.cwEdgeHideExclusions);
+    flag(L"cwHotCornersEnabled", s.cwHotCornersEnabled);
+    flag(L"cwHotCornersShowHint", s.cwHotCornersShowHint);
+    o.SetNamedValue(L"cwHotCornersDelayMs", json::JsonValue::CreateNumberValue(s.cwHotCornersDelayMs));
+    o.SetNamedValue(L"cwHotCornersSizePx", json::JsonValue::CreateNumberValue(s.cwHotCornersSizePx));
+    str(L"cwHotCornersToggleHotkey", s.cwHotCornersToggleHotkey);
+    flag(L"cwGesturesEnabled", s.cwGesturesEnabled);
+    str(L"cwGesturesButton", s.cwGesturesButton);
+    flag(L"cwGesturesShowTrail", s.cwGesturesShowTrail);
+    str(L"cwGesturesToggleHotkey", s.cwGesturesToggleHotkey);
+    str(L"cwGesturesExclusions", s.cwGesturesExclusions);
+    flag(L"cwLayoutsEnabled", s.cwLayoutsEnabled);
+    str(L"cwLayoutsSaveHotkey", s.cwLayoutsSaveHotkey);
+    str(L"cwLayoutsRestoreLastHotkey", s.cwLayoutsRestoreLastHotkey);
+    flag(L"cwAltDragEnabled", s.cwAltDragEnabled);
+    str(L"cwAltDragModifier", s.cwAltDragModifier);
+    str(L"cwAltDragExclusions", s.cwAltDragExclusions);
+    flag(L"cwPinTopEnabled", s.cwPinTopEnabled);
+    flag(L"cwPinTopShowBadge", s.cwPinTopShowBadge);
+    str(L"cwPinTopHotkey", s.cwPinTopHotkey);
+    flag(L"cwPinWheelOpacity", s.cwPinWheelOpacity);
+    str(L"cwScreenshotHotkey", s.cwScreenshotHotkey);
+    str(L"cwQuickPinHotkey", s.cwQuickPinHotkey);
+    str(L"cwQuickOcrHotkey", s.cwQuickOcrHotkey);
+    str(L"cwQuickTranslateHotkey", s.cwQuickTranslateHotkey);
+    flag(L"cwQuickOcrAutoTranslate", s.cwQuickOcrAutoTranslate);
+    flag(L"cwSnapZonesEnabled", s.cwSnapZonesEnabled);
+    flag(L"cwSuppressSystemSnap", s.cwSuppressSystemSnap);
+    o.SetNamedValue(L"cwSnapZonesGapPx", json::JsonValue::CreateNumberValue(s.cwSnapZonesGapPx));
+    str(L"cwSnapZonesActiveLayoutId", s.cwSnapZonesActiveLayoutId);
+    flag(L"memCleanEnabled", s.memCleanEnabled);
+    flag(L"memCleanAutoEnabled", s.memCleanAutoEnabled);
+    o.SetNamedValue(L"memCleanThresholdPercent", json::JsonValue::CreateNumberValue(s.memCleanThresholdPercent));
+    o.SetNamedValue(L"memCleanIntervalMinutes", json::JsonValue::CreateNumberValue(s.memCleanIntervalMinutes));
+    o.SetNamedValue(L"memCleanCooldownSeconds", json::JsonValue::CreateNumberValue(s.memCleanCooldownSeconds));
+    flag(L"memCleanPauseInGame", s.memCleanPauseInGame);
+    flag(L"memCleanOnGameExit", s.memCleanOnGameExit);
+    flag(L"memCleanShowNotification", s.memCleanShowNotification);
+    str(L"memCleanProtectedProcesses", s.memCleanProtectedProcesses);
+    str(L"memCleanExtraGameProcesses", s.memCleanExtraGameProcesses);
+    str(L"memCleanHotkey", s.memCleanHotkey);
 }
 
 void WritePinArrayJson(const json::JsonObject& o, const wchar_t* key, const std::vector<PinnedApp>& pins)
@@ -573,10 +780,56 @@ void Settings::Clamp()
     NormalizeFolderStacks(folderStackFiles, 32, false);
     NormalizeControlModules(controlModules);
     NormalizeMenuBar(menuBarStyle, menuBarItems, menuBarApps);
+    menuBarFontSize = std::clamp(menuBarFontSize, 10, 28);
     if (pins && pins->size() > 64)
         pins->resize(64);
     if (preset != L"liquid" && preset != L"frosted")
         preset = L"custom";
+    if (statsPlacement != L"menubar")
+        statsPlacement = L"floating";
+    if (statsGlassMode != L"liquid" && statsGlassMode != L"frosted")
+        statsGlassMode = L"crystal";
+    if (statsTheme != L"dark" && statsTheme != L"light")
+        statsTheme = L"auto";
+    if (statsScale != 100 && statsScale != 150 && statsScale != 200 && statsScale != 250)
+        statsScale = 150;
+    if (statsRefreshMs != 500 && statsRefreshMs != 1000 && statsRefreshMs != 2000)
+        statsRefreshMs = 1000;
+    statsPosX = std::clamp(statsPosX, -32768, 32768);
+    statsPosY = std::clamp(statsPosY, -32768, 32768);
+    islandPreviewSeconds = std::clamp(islandPreviewSeconds, 2, 15);
+    islandFontSize = std::clamp(islandFontSize, 11, 20);
+    if (islandTranslateCli != L"claude" && islandTranslateCli != L"codex" && islandTranslateCli != L"agy" && islandTranslateCli != L"grok")
+        islandTranslateCli = L"codebuddy";
+    if (islandTranslateModel.empty())
+        islandTranslateModel = L"(default)";
+    if (islandTranslateEffort != L"medium" && islandTranslateEffort != L"high" && islandTranslateEffort != L"xhigh" && islandTranslateEffort != L"max")
+        islandTranslateEffort = L"low";
+    if (islandTranslateTarget != L"zh-CN" && islandTranslateTarget != L"en")
+        islandTranslateTarget = L"auto";
+    islandClipboardMax = std::clamp(islandClipboardMax, 20, 1000);
+    if (islandClipboardRetentionDays != 0 && islandClipboardRetentionDays != 1 && islandClipboardRetentionDays != 30)
+        islandClipboardRetentionDays = 7;
+    if (islandFileShelfCleanDays != 1 && islandFileShelfCleanDays != 7 && islandFileShelfCleanDays != 30)
+        islandFileShelfCleanDays = 0;
+    if (islandOffWorkTime.size() != 5 || islandOffWorkTime[2] != L':')
+        islandOffWorkTime = L"18:00";
+    cwEdgeHideSpeedMs = std::clamp(cwEdgeHideSpeedMs, 60, 600);
+    cwHotCornersDelayMs = std::clamp(cwHotCornersDelayMs, 0, 1000);
+    cwHotCornersSizePx = std::clamp(cwHotCornersSizePx, 8, 48);
+    stageFreezeBreathIntervalSec = std::clamp(stageFreezeBreathIntervalSec, 5, 300);
+    stageFreezeBreathWakeMs = std::clamp(stageFreezeBreathWakeMs, 50, 2000);
+    cwSnapZonesGapPx = std::clamp(cwSnapZonesGapPx, 0, 32);
+    if (cwSnapZonesActiveLayoutId.empty())
+        cwSnapZonesActiveLayoutId = L"preset-3col";
+    if (cwGesturesButton != L"middle" && cwGesturesButton != L"x1" && cwGesturesButton != L"x2")
+        cwGesturesButton = L"right";
+    if (cwAltDragModifier != L"ctrl_alt" && cwAltDragModifier != L"shift_alt" && cwAltDragModifier != L"ctrl_shift")
+        cwAltDragModifier = L"alt";
+    memCleanThresholdPercent = std::clamp(memCleanThresholdPercent, 50, 95);
+    if (memCleanIntervalMinutes != 0)
+        memCleanIntervalMinutes = std::clamp(memCleanIntervalMinutes, 5, 120);
+    memCleanCooldownSeconds = std::clamp(memCleanCooldownSeconds, 30, 600);
 }
 
 std::wstring Settings::ToJson() const
@@ -629,6 +882,8 @@ bool Settings::FromJson(const std::wstring& text, const Settings& base, Settings
     str(L"statusStyle", s.statusStyle);
     flag(L"menuBar", s.menuBar);
     str(L"menuBarStyle", s.menuBarStyle);
+    if (o.HasKey(L"menuBarFontSize") && o.GetNamedValue(L"menuBarFontSize").ValueType() == json::JsonValueType::Number)
+        s.menuBarFontSize = int(std::lround(o.GetNamedNumber(L"menuBarFontSize")));
     ReadStringArrayJson(o, L"menuBarItems", s.menuBarItems);
     ReadStringArrayJson(o, L"controlModules", s.controlModules);
     str(L"dockDisplayMode", s.dockDisplayMode);

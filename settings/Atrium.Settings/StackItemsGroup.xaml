@@ -50,9 +50,9 @@
                                 <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="1"
                                             ToolTipService.ToolTip="{x:Bind FullPath}">
                                     <TextBlock Text="{x:Bind Title}" Style="{StaticResource RowTitleStyle}"
-                                               TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                               TextWrapping="Wrap" />
                                     <TextBlock Text="{x:Bind FullPath}" Style="{StaticResource FootnoteStyle}"
-                                               TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                               TextWrapping="Wrap" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="2"
                                             VerticalAlignment="Center">

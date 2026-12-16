@@ -1,0 +1,252 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Atrium.Settings.IslandSettingsPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Atrium.Settings">
+
+    <StackPanel Spacing="18" Margin="0,14,0,0">
+        <!-- Quick translation (LLM_in_Work local CLI engine) -->
+        <StackPanel Spacing="8">
+            <Grid>
+                <TextBlock Text="Quick translation (local CLI)" Style="{StaticResource SectionStyle}" Margin="4,0,0,0" VerticalAlignment="Center" />
+                <Button x:Name="OpenTranslateButton" Content="Open translator" HorizontalAlignment="Right" Click="OnOpenTranslateClicked" />
+            </Grid>
+            <Border Style="{StaticResource TileStyle}">
+                <StackPanel Spacing="12">
+                    <local:ToggleTile x:Name="TranslateEnabledSwitch" Title="Quick translation (Alt+T)"
+                                      SwitchName="Quick translation (Alt+T)" Toggled="OnTranslateEnabledToggled" Flat="True"
+                                      Note="Press Alt+T anywhere or click the translate icon on the Dynamic Island pill." />
+
+                    <StackPanel x:Name="TranslateOptionsPanel" Spacing="12">
+                        <StackPanel Spacing="6">
+                            <Grid>
+                                <TextBlock Text="CLI backend" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center" />
+                                <TextBlock x:Name="CliVersionText" Style="{StaticResource FootnoteStyle}" HorizontalAlignment="Right"
+                                           VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" />
+                            </Grid>
+                            <local:SegmentTrack>
+                                <RadioButton x:Name="CliCodebuddy" GroupName="islandcli" Content="CodeBuddy" Tag="codebuddy"
+                                             Style="{StaticResource SegmentStyle}" Checked="OnCliChecked" />
+                                <RadioButton x:Name="CliClaude" GroupName="islandcli" Content="Claude" Tag="claude"
+                                             Style="{StaticResource SegmentStyle}" Checked="OnCliChecked" />
+                                <RadioButton x:Name="CliCodex" GroupName="islandcli" Content="Codex" Tag="codex"
+                                             Style="{StaticResource SegmentStyle}" Checked="OnCliChecked" />
+                                <RadioButton x:Name="CliAgy" GroupName="islandcli" Content="Antigravity" Tag="agy"
+                                             Style="{StaticResource SegmentStyle}" Checked="OnCliChecked" />
+                                <RadioButton x:Name="CliGrok" GroupName="islandcli" Content="Grok" Tag="grok"
+                                             Style="{StaticResource SegmentStyle}" Checked="OnCliChecked" />
+                            </local:SegmentTrack>
+                        </StackPanel>
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Model" Style="{StaticResource RowTitleStyle}" />
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ComboBox x:Name="ModelCombo" HorizontalAlignment="Stretch"
+                                          Style="{StaticResource DefaultComboBoxStyle}"
+                                          CornerRadius="16" MinHeight="32" MaxDropDownHeight="320"
+                                          DisplayMemberPath="Label"
+                                          SelectionChanged="OnModelSelectionChanged"
+                                          AutomationProperties.Name="Translation model">
+                                    <ComboBox.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel />
+                                        </ItemsPanelTemplate>
+                                    </ComboBox.ItemsPanel>
+                                </ComboBox>
+                                <Button x:Name="RefreshModelsButton" Grid.Column="1" Content="Refresh models" Click="OnRefreshModelsClicked" />
+                            </Grid>
+                            <TextBlock x:Name="ModelStatusText" Style="{StaticResource RowNoteStyle}" />
+                        </StackPanel>
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Reasoning effort" Style="{StaticResource RowTitleStyle}" />
+                            <local:SegmentTrack>
+                                <RadioButton x:Name="EffortLow" GroupName="islandeffort" Content="Low" Tag="low"
+                                             Style="{StaticResource SegmentStyle}" Checked="OnEffortChecked" />
+                                <RadioButton x:Name="EffortMedium" GroupName="islandeffort" Content="Medium" Tag="medium"
+                                             Style="{StaticResource SegmentStyle}" Checked="OnEffortChecked" />
+                                <RadioButton x:Name="EffortHigh" GroupName="islandeffort" Content="High" Tag="high"
+                                             Style="{StaticResource SegmentStyle}" Checked="OnEffortChecked" />
+                                <RadioButton x:Name="EffortXHigh" GroupName="islandeffort" Content="XHigh" Tag="xhigh"
+                                             Style="{StaticResource SegmentStyle}" Checked="OnEffortChecked" />
+                                <RadioButton x:Name="EffortMax" GroupName="islandeffort" Content="Max" Tag="max"
+                                             Style="{StaticResource SegmentStyle}" Checked="OnEffortChecked" />
+                            </local:SegmentTrack>
+                        </StackPanel>
+
+                        <local:ToggleTile x:Name="PrewarmSwitch" Title="Keep CodeBuddy warm in background"
+                                          SwitchName="Keep CodeBuddy warm in background" Toggled="OnPrewarmToggled" Flat="True"
+                                          Note="Pre-starts a headless CodeBuddy ACP session so translations skip cold-start overhead." />
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Target language" Style="{StaticResource RowTitleStyle}" />
+                            <local:SegmentTrack>
+                                <RadioButton x:Name="TargetAuto" GroupName="islandtarget" Content="Auto (EN/ZH)" Tag="auto"
+                                             Style="{StaticResource SegmentStyle}" Checked="OnTargetChecked" />
+                                <RadioButton x:Name="TargetZh" GroupName="islandtarget" Content="Chinese" Tag="zh-CN"
+                                             Style="{StaticResource SegmentStyle}" Checked="OnTargetChecked" />
+                                <RadioButton x:Name="TargetEn" GroupName="islandtarget" Content="English" Tag="en"
+                                             Style="{StaticResource SegmentStyle}" Checked="OnTargetChecked" />
+                            </local:SegmentTrack>
+                        </StackPanel>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+
+        <!-- Dynamic Island modules (Clipboard, File Shelf, Screenshot, AI Agents, Countdown) -->
+        <StackPanel Spacing="8">
+            <Grid>
+                <TextBlock Text="Dynamic Island modules" Style="{StaticResource SectionStyle}" Margin="4,0,0,0" VerticalAlignment="Center" />
+                <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+                    <Button x:Name="OpenClipboardButton" Content="Open clipboard" Click="OnOpenClipboardClicked" />
+                    <Button x:Name="OpenScreenshotButton" Content="Capture now" Click="OnOpenScreenshotClicked" />
+                    <Button x:Name="OpenWorkspaceButton" Content="Todos / Notes" Click="OnOpenWorkspaceClicked" />
+                </StackPanel>
+            </Grid>
+            <Border Style="{StaticResource TileStyle}">
+                <StackPanel Spacing="12">
+                    <local:ToggleTile x:Name="ClipboardSwitch" Title="Clipboard history (Ctrl+Shift+V)"
+                                      SwitchName="Clipboard history (Ctrl+Shift+V)" Toggled="OnModuleSwitchToggled" Flat="True"
+                                      Note="Track copied text, images and files for search, pinning and drag-out." />
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="4,0,0,0">
+                        <TextBlock Text="Max clipboard entries" Style="{StaticResource RowNoteStyle}" VerticalAlignment="Center" />
+                        <NumberBox x:Name="ClipboardMaxBox" Minimum="20" Maximum="1000" SmallChange="20" LargeChange="100"
+                                   SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" Width="124"
+                                   ValueChanged="OnClipboardMaxChanged" LostFocus="OnClipboardMaxLostFocus"
+                                   AutomationProperties.Name="Max clipboard entries" />
+                    </StackPanel>
+                    <StackPanel Spacing="6" Margin="4,0,0,0">
+                        <TextBlock Text="Keep clipboard backup" Style="{StaticResource RowNoteStyle}" />
+                        <local:SegmentTrack>
+                            <RadioButton x:Name="ClipKeepNever" GroupName="clipdays" Content="Never" Tag="0"
+                                         Style="{StaticResource SegmentStyle}" Checked="OnClipRetentionChecked" />
+                            <RadioButton x:Name="ClipKeep1d" GroupName="clipdays" Content="1 day" Tag="1"
+                                         Style="{StaticResource SegmentStyle}" Checked="OnClipRetentionChecked" />
+                            <RadioButton x:Name="ClipKeep7d" GroupName="clipdays" Content="7 days" Tag="7"
+                                         Style="{StaticResource SegmentStyle}" Checked="OnClipRetentionChecked" />
+                            <RadioButton x:Name="ClipKeep30d" GroupName="clipdays" Content="30 days" Tag="30"
+                                         Style="{StaticResource SegmentStyle}" Checked="OnClipRetentionChecked" />
+                        </local:SegmentTrack>
+                    </StackPanel>
+
+                    <local:ToggleTile x:Name="ScreenshotSwitch" Title="Screenshot, Pin &amp; Offline OCR (Alt+Shift+A)"
+                                      SwitchName="Screenshot, Pin and Offline OCR (Alt+Shift+A)" Toggled="OnModuleSwitchToggled" Flat="True"
+                                      Note="Capture any screen region with annotations, pin floating images on desktop, and run Windows offline OCR." />
+
+                    <local:ToggleTile x:Name="AgentMonitorSwitch" Title="AI Agent monitor &amp; approvals"
+                                      SwitchName="AI Agent monitor and approvals" Toggled="OnModuleSwitchToggled" Flat="True"
+                                      Note="Show live task status across Codex, Claude Code, Antigravity and CodeBuddy, plus interactive approvals where hooks are supported." />
+                    <Grid ColumnSpacing="8" Margin="4,0,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="ClaudeHookStatusText" Style="{StaticResource RowNoteStyle}" VerticalAlignment="Center" />
+                        <Button x:Name="ClaudeHookButton" Grid.Column="1" Content="Install Claude hooks" Click="OnClaudeHookButtonClicked" />
+                    </Grid>
+
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center" Margin="4,0,0,0">
+                        <TextBlock Text="Off-work time (HH:MM)" Style="{StaticResource RowNoteStyle}" VerticalAlignment="Center" />
+                        <TextBox x:Name="OffWorkBox" Width="100" MaxLength="5" PlaceholderText="18:00"
+                                 LostFocus="OnOffWorkLostFocus" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+
+        <!-- File transit shelf & QuickDrop (inline) -->
+        <StackPanel Spacing="8">
+            <TextBlock Text="File transit shelf &amp; QuickDrop" Style="{StaticResource SectionStyle}" Margin="4,0,0,0" />
+            <local:TransitShelfPage x:Name="InlineTransitShelf" />
+        </StackPanel>
+
+        <!-- Direct Mail (IMAPS / SMTPS) -->
+        <StackPanel Spacing="8">
+            <Grid>
+                <TextBlock Text="Direct mail (QQ / 163 / Gmail)" Style="{StaticResource SectionStyle}" Margin="4,0,0,0" VerticalAlignment="Center" />
+                <Button x:Name="SyncMailButton" Content="Sync now" HorizontalAlignment="Right" Click="OnSyncMailClicked" />
+            </Grid>
+            <Border Style="{StaticResource TileStyle}">
+                <StackPanel Spacing="12">
+                    <local:ToggleTile x:Name="MailSwitch" Title="Direct mail (QQ / 163 / Gmail)"
+                                      SwitchName="Direct mail (QQ / 163 / Gmail)" Toggled="OnModuleSwitchToggled" Flat="True"
+                                      Note="Connect via IMAPS (993) / SMTPS (465). Gmail uses a 16-character App Password plus an optional proxy." />
+
+                    <StackPanel Spacing="6" Margin="4,0,0,0">
+                        <TextBlock Text="Mail proxy (for Gmail)" Style="{StaticResource RowNoteStyle}" />
+                        <TextBox x:Name="MailProxyBox" PlaceholderText="http://127.0.0.1:7897 or socks5://127.0.0.1:7897"
+                                 TextChanged="OnMailProxyChanged" />
+                    </StackPanel>
+
+                    <StackPanel Spacing="8" Margin="4,4,0,0">
+                        <TextBlock Text="Add or update mail account" Style="{StaticResource RowTitleStyle}" />
+                        <local:SegmentTrack>
+                            <RadioButton x:Name="MailProvQq" GroupName="mailprov" Content="QQ Mail" Tag="qq"
+                                         Style="{StaticResource SegmentStyle}" Checked="OnMailProviderChecked" />
+                            <RadioButton x:Name="MailProv163" GroupName="mailprov" Content="163 Mail" Tag="163"
+                                         Style="{StaticResource SegmentStyle}" Checked="OnMailProviderChecked" />
+                            <RadioButton x:Name="MailProvGmail" GroupName="mailprov" Content="Gmail" Tag="gmail"
+                                         Style="{StaticResource SegmentStyle}" Checked="OnMailProviderChecked" />
+                            <RadioButton x:Name="MailProvCustom" GroupName="mailprov" Content="Custom" Tag="custom"
+                                         Style="{StaticResource SegmentStyle}" Checked="OnMailProviderChecked" />
+                        </local:SegmentTrack>
+
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="MailEmailBox" PlaceholderText="Email address" />
+                            <PasswordBox x:Name="MailPasswordBox" Grid.Column="1" PlaceholderText="Auth code / App Password" />
+                        </Grid>
+
+                        <Grid x:Name="MailCustomPanel" ColumnSpacing="8" Visibility="Collapsed">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="MailImapHostBox" PlaceholderText="IMAP server (e.g. imap.example.com)" />
+                            <TextBox x:Name="MailSmtpHostBox" Grid.Column="1" PlaceholderText="SMTP server (e.g. smtp.example.com)" />
+                        </Grid>
+
+                        <Grid>
+                            <CheckBox x:Name="MailUseProxyCheck" Content="Route through mail proxy" VerticalAlignment="Center" />
+                            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                                <Button x:Name="TestMailButton" Content="Test connection" Click="OnTestMailClicked" />
+                                <Button x:Name="SaveMailButton" Content="Save account" Style="{StaticResource AccentButtonStyle}" Click="OnSaveMailClicked" />
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock x:Name="MailStatusText" Style="{StaticResource RowNoteStyle}" TextWrapping="Wrap" />
+
+                        <ItemsControl x:Name="MailAccountsList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="local:MailAccountVm">
+                                    <Border Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" CornerRadius="8" Padding="10,8" Margin="0,4,0,0">
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{x:Bind ProviderLabel}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="1" Text="{x:Bind Email}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                            <TextBlock Grid.Column="2" Text="{x:Bind Status}" Style="{StaticResource RowNoteStyle}" VerticalAlignment="Center" />
+                                            <Button Grid.Column="3" Content="Remove" Tag="{x:Bind Id}" Click="OnDeleteMailAccountClicked" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

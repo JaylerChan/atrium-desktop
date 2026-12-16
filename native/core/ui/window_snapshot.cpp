@@ -9,6 +9,7 @@
 #include <roapi.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <numbers>
@@ -568,41 +569,70 @@ void WindowSnapshots::Worker()
     // Physical px of every monitor, as the window's own picture is.
     SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     const HRESULT roHr = RoInitialize(RO_INIT_MULTITHREADED);
+    constexpr ULONGLONG kStagingTrimIdleMs = 15'000;
+    constexpr ULONGLONG kDeviceResetIdleMs = 60'000;
     std::unordered_set<HWND> loggedFailures;
     WindowFrameCapturer capturer;
+    ULONGLONG lastCaptureMs = 0;
     for (;;) {
         Job job{};
         ShrinkJob sjob{};
         bool isCapture = false;
+        bool isShrink = false;
         {
             std::unique_lock lk(lock_);
-            cv_.wait(lk, [this] { return stop_ || !queue_.empty() || !shrinkQueue_.empty(); });
+            auto hasWork = [this] { return stop_ || !queue_.empty() || !shrinkQueue_.empty(); };
+            if (!hasWork()) {
+                if (capturer.HasDevice()) {
+                    const ULONGLONG now = GetTickCount64();
+                    const ULONGLONG idleMs = lastCaptureMs ? (now - lastCaptureMs) : 0;
+                    const ULONGLONG nextDeadlineMs = capturer.HasStaging() ? kStagingTrimIdleMs : kDeviceResetIdleMs;
+                    const ULONGLONG waitMs = idleMs >= nextDeadlineMs ? 0 : (nextDeadlineMs - idleMs);
+                    if (waitMs > 0)
+                        cv_.wait_for(lk, std::chrono::milliseconds(waitMs), hasWork);
+                } else {
+                    cv_.wait(lk, hasWork);
+                }
+            }
             if (stop_)
                 break;
             if (!queue_.empty()) {
                 isCapture = true;
                 job = queue_.front();
                 queue_.pop_front();
-            } else {
+            } else if (!shrinkQueue_.empty()) {
+                isShrink = true;
                 sjob = std::move(shrinkQueue_.front());
                 shrinkQueue_.pop_front();
             }
         }
         if (isCapture) {
             WindowPicture large, p = Capture(job.window, job.maxWidth, job.maxHeight, job.radius, job.largeMax, &large, loggedFailures, capturer, stopEvent_);
+            if (capturer.HasDevice())
+                lastCaptureMs = GetTickCount64();
             std::lock_guard g(lock_);
             pending_.erase(job.window);
             if (stop_ || !notify_)
                 break;
             done_.push_back(Result{job.window, std::move(p), std::move(large), 0, job.key});
             PostMessageW(notify_, message_, 0, 0);
-        } else {
+        } else if (isShrink) {
             WindowPicture shrunk = Smaller(*sjob.large, sjob.largeMax);
             std::lock_guard g(lock_);
             if (stop_ || !notify_)
                 break;
             done_.push_back(Result{sjob.window, {}, std::move(shrunk), sjob.gen});
             PostMessageW(notify_, message_, 0, 0);
+        } else if (capturer.HasDevice()) {
+            const ULONGLONG idleMs = lastCaptureMs ? (GetTickCount64() - lastCaptureMs) : kDeviceResetIdleMs;
+            if (idleMs >= kDeviceResetIdleMs) {
+                capturer.ResetDevice();
+                lastCaptureMs = 0;
+                Log(L"snapshot: released idle WGC capture device");
+            } else if (capturer.HasStaging() && idleMs >= kStagingTrimIdleMs) {
+                capturer.ReleaseStagingAndTrim();
+                Log(L"snapshot: trimmed idle WGC staging buffer");
+            }
         }
     }
     if (SUCCEEDED(roHr))

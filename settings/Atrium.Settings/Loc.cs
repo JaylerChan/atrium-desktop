@@ -255,6 +255,11 @@ internal static class Loc
     {
         if (Tag == "en") return;
         ApplyTo(root);
+        if (root is Expander expander)
+        {
+            if (expander.Header is DependencyObject headerObj) Localize(headerObj);
+            if (expander.Content is DependencyObject contentObj) Localize(contentObj);
+        }
         if (root is Button { Flyout: { } buttonFlyout })
             LocalizeFlyout(buttonFlyout);
         if (root is FrameworkElement { ContextFlyout: { } contextFlyout })
@@ -420,6 +425,10 @@ internal static class Loc
                 if (box.Header is string boxHeader) box.Header = T(boxHeader);
                 if (!string.IsNullOrEmpty(box.PlaceholderText)) box.PlaceholderText = T(box.PlaceholderText);
                 break;
+            case PasswordBox password:
+                if (password.Header is string passwordHeader) password.Header = T(passwordHeader);
+                if (!string.IsNullOrEmpty(password.PlaceholderText)) password.PlaceholderText = T(password.PlaceholderText);
+                break;
             case ToggleTile tile:
                 tile.Title = T(tile.Title);
                 if (!string.IsNullOrWhiteSpace(tile.Note)) tile.Note = T(tile.Note);
@@ -427,6 +436,9 @@ internal static class Loc
                 break;
             case NavLabel nav:
                 nav.Text = T(nav.Text);
+                break;
+            case Expander expander when expander.Header is string expHeader:
+                expander.Header = T(expHeader);
                 break;
             case ContentControl content when content.Content is string text2 && !string.IsNullOrEmpty(text2):
                 content.Content = T(text2);

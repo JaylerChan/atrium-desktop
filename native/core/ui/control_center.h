@@ -48,9 +48,11 @@ public:
     // entries), which then has no way back to the rest: Esc and its header close it.
     enum class Panel { All, Wifi, Bluetooth };
     // anchor: the status ring on screen; bar: the bar's glass shape.
-    void Open(RECT anchor, RECT bar, Panel panel = Panel::All);
+    void Open(RECT anchor, RECT bar, Panel panel = Panel::All, bool activate = true);
     void Close();
     bool Visible() const { return surface_.Visible(); }
+    RECT WindowRect() const { return surface_.Rect(); }
+    bool IsInteracting() const { return !dragging_.empty() || !pressed_.empty(); }
     ULONGLONG LastClosed() const { return lastClosed_; }
     void SetRadius(float dip)
     {
@@ -179,7 +181,7 @@ private:
     void SetRadioAsync(bool bluetooth, bool on);
     void WriteRadios();
     void WriteOutput();
-    void Place();
+    void Place(bool activate = true);
     void ShowPage(Page page);
     void Back();
     static void OpenUri(const wchar_t* uri);

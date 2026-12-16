@@ -1,0 +1,179 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Atrium.Settings.StatsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Atrium.Settings">
+
+    <StackPanel Spacing="26">
+        <Border x:Name="StatsPreviewStage" x:FieldModifier="internal" Height="180" CornerRadius="28" Background="#FFCBD3DD">
+            <Grid>
+                <Border x:Name="StatsPreviewMenuBar" VerticalAlignment="Top" Height="32" Padding="18,0"
+                        CornerRadius="28,28,0,0" Visibility="Collapsed">
+                    <Grid>
+                        <StackPanel Orientation="Horizontal" Spacing="16" HorizontalAlignment="Left" VerticalAlignment="Center">
+                            <TextBlock x:Name="PreviewBarAtrium" Text="Atrium" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <TextBlock x:Name="PreviewBarSettings" Text="Settings" FontSize="13" VerticalAlignment="Center" />
+                            <TextBlock x:Name="PreviewBarFiles" Text="Files" FontSize="13" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="14" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <TextBlock x:Name="PreviewBarStatsText" Text="FPS 144 · CPU 24% · GPU 68% 61°C 6.0G · MEM 42%"
+                                       FontSize="12" FontWeight="Medium" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" />
+                            <TextBlock x:Name="PreviewBarIme" Text="中" FontSize="13" FontWeight="Medium" VerticalAlignment="Center" />
+                            <TextBlock x:Name="PreviewBarClock" Text="12:00" FontSize="13" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+                <Border x:Name="StatsPreviewPill" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        CornerRadius="26" BorderThickness="1" Padding="20,10,20,10">
+                    <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                            <TextBlock x:Name="PreviewFpsLabel" Text="FPS" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <TextBlock x:Name="PreviewFpsValue" Text="144" FontSize="14" FontWeight="Bold" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <Rectangle x:Name="PreviewDiv1" Width="1" Height="16" VerticalAlignment="Center" />
+                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                            <TextBlock x:Name="PreviewCpuLabel" Text="CPU" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <TextBlock x:Name="PreviewCpuValue" Text="24%" FontSize="14" FontWeight="Bold" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <Rectangle x:Name="PreviewDiv2" Width="1" Height="16" VerticalAlignment="Center" />
+                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                            <TextBlock x:Name="PreviewGpuLabel" Text="GPU" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <TextBlock x:Name="PreviewGpuValue" Text="68% · 61°C · 142W · 6.0G" FontSize="14" FontWeight="Bold" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <Rectangle x:Name="PreviewDiv3" Width="1" Height="16" VerticalAlignment="Center" />
+                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                            <TextBlock x:Name="PreviewMemLabel" Text="MEM" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <TextBlock x:Name="PreviewMemValue" Text="42%" FontSize="14" FontWeight="Bold" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <Border CornerRadius="28" BorderThickness="1" BorderBrush="#1F000000" IsHitTestVisible="False" />
+            </Grid>
+        </Border>
+
+        <StackPanel>
+            <TextBlock Text="General" Style="{StaticResource SectionStyle}" />
+            <local:ResponsiveGrid MinCellWidth="280" Gap="12" StretchLastRow="True">
+                <local:ToggleTile x:Name="StatsOverlaySwitch" Title="Show performance overlay" SwitchName="Show performance overlay"
+                                  Toggled="OnOverlayToggled"
+                                  Note="Displays real-time FPS, CPU, GPU and memory usage in a floating Liquid Glass capsule or in Atrium's top menu bar." />
+                <Border Style="{StaticResource TileStyle}">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Display location" Style="{StaticResource RowTitleStyle}" />
+                        <local:SegmentTrack>
+                            <RadioButton x:Name="PlacementFloating" GroupName="statsplacement" Content="Floating glass capsule" Tag="floating"
+                                         Style="{StaticResource SegmentStyle}" Checked="OnPlacementChecked" />
+                            <RadioButton x:Name="PlacementMenuBar" GroupName="statsplacement" Content="Top menu bar" Tag="menubar"
+                                         Style="{StaticResource SegmentStyle}" Checked="OnPlacementChecked" />
+                        </local:SegmentTrack>
+                        <TextBlock x:Name="StatsPlacementNote" Style="{StaticResource RowNoteStyle}" />
+                    </StackPanel>
+                </Border>
+                <local:ToggleTile x:Name="StatsClickThroughSwitch" Title="Click-through (gaming mode)" SwitchName="Click-through (gaming mode)"
+                                  Toggled="OnClickThroughToggled"
+                                  Note="Mouse clicks pass straight through the overlay so it never steals focus in games or apps. Toggle anytime with Ctrl+Shift+T." />
+                <local:ToggleTile x:Name="StatsShowVramSwitch" Title="Show GPU memory (VRAM)" SwitchName="Show GPU memory (VRAM)"
+                                  Toggled="OnShowVramToggled"
+                                  Note="Appends used video memory (in GB) next to GPU load, temperature and power." />
+                <local:ToggleTile x:Name="StatsHotkeysSwitch" Title="Global shortcuts" SwitchName="Global shortcuts"
+                                  Toggled="OnHotkeysToggled"
+                                  Note="Ctrl+Shift+O shows or hides the overlay; Ctrl+Shift+T toggles mouse click-through." />
+            </local:ResponsiveGrid>
+        </StackPanel>
+
+        <StackPanel>
+            <TextBlock Text="Appearance and sampling" Style="{StaticResource SectionStyle}" />
+            <local:ResponsiveGrid MinCellWidth="280" Gap="12" StretchLastRow="True">
+                <Border x:Name="StatsGlassCard" Style="{StaticResource TileStyle}">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Glass material" Style="{StaticResource RowTitleStyle}" />
+                        <local:SegmentTrack>
+                            <RadioButton x:Name="GlassLiquid" GroupName="statsglass" Content="Liquid glass" Tag="liquid"
+                                         Style="{StaticResource SegmentStyle}" Checked="OnGlassModeChecked" />
+                            <RadioButton x:Name="GlassCrystal" GroupName="statsglass" Content="Crystal" Tag="crystal"
+                                         Style="{StaticResource SegmentStyle}" Checked="OnGlassModeChecked" />
+                            <RadioButton x:Name="GlassFrosted" GroupName="statsglass" Content="Frosted" Tag="frosted"
+                                         Style="{StaticResource SegmentStyle}" Checked="OnGlassModeChecked" />
+                        </local:SegmentTrack>
+                    </StackPanel>
+                </Border>
+                <Border x:Name="StatsThemeCard" Style="{StaticResource TileStyle}">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Glass tone" Style="{StaticResource RowTitleStyle}" />
+                        <local:SegmentTrack>
+                            <RadioButton x:Name="ThemeAuto" GroupName="statstheme" Content="Auto" Tag="auto"
+                                         Style="{StaticResource SegmentStyle}" Checked="OnThemeChecked" />
+                            <RadioButton x:Name="ThemeDark" GroupName="statstheme" Content="Dark" Tag="dark"
+                                         Style="{StaticResource SegmentStyle}" Checked="OnThemeChecked" />
+                            <RadioButton x:Name="ThemeLight" GroupName="statstheme" Content="Light" Tag="light"
+                                         Style="{StaticResource SegmentStyle}" Checked="OnThemeChecked" />
+                        </local:SegmentTrack>
+                    </StackPanel>
+                </Border>
+                <Border x:Name="StatsScaleCard" Style="{StaticResource TileStyle}">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Overlay size" Style="{StaticResource RowTitleStyle}" />
+                        <local:SegmentTrack>
+                            <RadioButton x:Name="Scale100" GroupName="statsscale" Content="1.0×" Tag="100"
+                                         Style="{StaticResource SegmentStyle}" Checked="OnScaleChecked" />
+                            <RadioButton x:Name="Scale150" GroupName="statsscale" Content="1.5×" Tag="150"
+                                         Style="{StaticResource SegmentStyle}" Checked="OnScaleChecked" />
+                            <RadioButton x:Name="Scale200" GroupName="statsscale" Content="2.0×" Tag="200"
+                                         Style="{StaticResource SegmentStyle}" Checked="OnScaleChecked" />
+                            <RadioButton x:Name="Scale250" GroupName="statsscale" Content="2.5×" Tag="250"
+                                         Style="{StaticResource SegmentStyle}" Checked="OnScaleChecked" />
+                        </local:SegmentTrack>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource TileStyle}">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Refresh rate" Style="{StaticResource RowTitleStyle}" />
+                        <local:SegmentTrack>
+                            <RadioButton x:Name="Refresh500" GroupName="statsrefresh" Content="0.5 s" Tag="500"
+                                         Style="{StaticResource SegmentStyle}" Checked="OnRefreshChecked" />
+                            <RadioButton x:Name="Refresh1000" GroupName="statsrefresh" Content="1.0 s" Tag="1000"
+                                         Style="{StaticResource SegmentStyle}" Checked="OnRefreshChecked" />
+                            <RadioButton x:Name="Refresh2000" GroupName="statsrefresh" Content="2.0 s" Tag="2000"
+                                         Style="{StaticResource SegmentStyle}" Checked="OnRefreshChecked" />
+                        </local:SegmentTrack>
+                    </StackPanel>
+                </Border>
+            </local:ResponsiveGrid>
+        </StackPanel>
+
+        <StackPanel Spacing="12">
+            <TextBlock Text="Position and FPS" Style="{StaticResource SectionStyle}" Margin="0,0,0,-4" />
+            <Border x:Name="StatsPositionCard" Style="{StaticResource TileStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="Overlay position" Style="{StaticResource RowTitleStyle}" />
+                        <TextBlock x:Name="StatsPosText" Style="{StaticResource RowNoteStyle}" />
+                    </StackPanel>
+                    <Button x:Name="StatsResetPosButton" Grid.Column="1" VerticalAlignment="Center"
+                            Content="Reset to top-right" Click="OnResetPositionClicked" />
+                </Grid>
+            </Border>
+            <Border Style="{StaticResource TileStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="FPS monitoring (ETW)" Style="{StaticResource RowTitleStyle}" />
+                        <TextBlock x:Name="StatsAdminStatusText" Style="{StaticResource RowNoteStyle}" />
+                    </StackPanel>
+                    <Button x:Name="StatsAdminActionButton" Grid.Column="1" VerticalAlignment="Center" MinWidth="140"
+                            Click="OnAdminActionClicked" />
+                </Grid>
+            </Border>
+            <TextBlock Style="{StaticResource FootnoteStyle}" Margin="16,-4,16,0"
+                       Text="Windows ETW frame-rate monitoring requires Atrium to run with administrator privileges. Drag the capsule after turning off Click-through (or press Ctrl+Shift+T)." />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

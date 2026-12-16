@@ -158,16 +158,19 @@ std::vector<ShapeDip> ControlCenter::MainShapes() const
     return s;
 }
 
-void ControlCenter::Place()
+void ControlCenter::Place(bool activate)
 {
     RECT r = PopupRect(bar_, Size(), PopupAlign::Right);
-    if (surface_.Visible())
+    if (surface_.Visible()) {
         surface_.Move(r);
-    else
-        surface_.Show(r, true, PopupOrigin(bar_, r, anchor_));
+        if (activate)
+            SetForegroundWindow(surface_.Hwnd());
+    } else {
+        surface_.Show(r, activate, PopupOrigin(bar_, r, anchor_));
+    }
 }
 
-void ControlCenter::Open(RECT anchor, RECT bar, Panel panel)
+void ControlCenter::Open(RECT anchor, RECT bar, Panel panel, bool activate)
 {
     BumpGenerations();
     anchor_ = anchor;
@@ -189,7 +192,7 @@ void ControlCenter::Open(RECT anchor, RECT bar, Panel panel)
     StopTimers();
     if (onChanged)
         onChanged();
-    Place();
+    Place(activate);
     ReadRadios(true);
     ReadModules();
     ReadAudio(true); // ready for the sound's page

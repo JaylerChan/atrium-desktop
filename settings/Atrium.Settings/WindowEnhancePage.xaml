@@ -1,0 +1,654 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Atrium.Settings.WindowEnhancePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Atrium.Settings">
+
+    <StackPanel Spacing="26">
+        <InfoBar x:Name="HotkeyConflictBar" IsOpen="False" IsClosable="False" Severity="Warning"
+                 Title="Shortcut conflict detected" />
+
+        <!-- Master Switch -->
+        <Border Style="{StaticResource TileStyle}">
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Spacing="4" VerticalAlignment="Center">
+                    <TextBlock Text="Enable hot corners" Style="{StaticResource TitleStyle}" FontSize="17" />
+                    <TextBlock x:Name="MasterSummaryText" Style="{StaticResource FootnoteStyle}"
+                               Text="Manages edge hiding, hot corners, mouse gestures, window layouts, quick drag/resize, always-on-top pushpin, and quick pin/OCR." />
+                </StackPanel>
+                <ToggleSwitch x:Name="MasterSwitch" Grid.Column="1" Style="{StaticResource SwitchStyle}"
+                              AutomationProperties.Name="Enable hot corners" Toggled="OnMasterToggled" />
+            </Grid>
+        </Border>
+
+        <StackPanel x:Name="ModulesContainer" Spacing="26">
+            <!-- 1. Edge Hiding -->
+            <StackPanel Spacing="10">
+                <TextBlock Text="Edge hiding" Style="{StaticResource SectionStyle}" />
+                <Border Style="{StaticResource TileStyle}">
+                    <StackPanel Spacing="14">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="Auto-hide windows docked to screen edges" Style="{StaticResource RowTitleStyle}" />
+                                <TextBlock x:Name="EdgeHideSubText" Style="{StaticResource FootnoteStyle}" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="EdgeHideSwitch" Grid.Column="1" Style="{StaticResource SwitchStyle}"
+                                          AutomationProperties.Name="Auto-hide windows docked to screen edges" Toggled="OnSettingToggled" />
+                        </Grid>
+
+                        <local:ResponsiveGrid MinCellWidth="200" Gap="10" StretchLastRow="True">
+                            <Border Background="{ThemeResource PageBrush}" CornerRadius="14" Padding="12,8,12,8">
+                                <Grid>
+                                    <StackPanel Spacing="1">
+                                        <TextBlock Text="Left edge" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                        <TextBlock Text="Drag to left border or hotkey" Style="{StaticResource FootnoteStyle}" />
+                                    </StackPanel>
+                                    <ToggleSwitch x:Name="EdgeLeftSwitch" Style="{StaticResource SwitchStyle}" Toggled="OnSettingToggled" />
+                                </Grid>
+                            </Border>
+                            <Border Background="{ThemeResource PageBrush}" CornerRadius="14" Padding="12,8,12,8">
+                                <Grid>
+                                    <StackPanel Spacing="1">
+                                        <TextBlock Text="Right edge" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                        <TextBlock Text="Drag to right border or hotkey" Style="{StaticResource FootnoteStyle}" />
+                                    </StackPanel>
+                                    <ToggleSwitch x:Name="EdgeRightSwitch" Style="{StaticResource SwitchStyle}" Toggled="OnSettingToggled" />
+                                </Grid>
+                            </Border>
+                            <Border Background="{ThemeResource PageBrush}" CornerRadius="14" Padding="12,8,12,8">
+                                <Grid>
+                                    <StackPanel Spacing="1">
+                                        <TextBlock Text="Top edge" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                        <TextBlock Text="Skips maximized snap" Style="{StaticResource FootnoteStyle}" />
+                                    </StackPanel>
+                                    <ToggleSwitch x:Name="EdgeTopSwitch" Style="{StaticResource SwitchStyle}" Toggled="OnSettingToggled" />
+                                </Grid>
+                            </Border>
+                            <Border Background="{ThemeResource PageBrush}" CornerRadius="14" Padding="12,8,12,8">
+                                <Grid>
+                                    <StackPanel Spacing="1">
+                                        <TextBlock Text="Bottom edge" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                        <TextBlock Text="Off by default near dock" Style="{StaticResource FootnoteStyle}" />
+                                    </StackPanel>
+                                    <ToggleSwitch x:Name="EdgeBottomSwitch" Style="{StaticResource SwitchStyle}" Toggled="OnSettingToggled" />
+                                </Grid>
+                            </Border>
+                        </local:ResponsiveGrid>
+
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="Show glowing edge strip indicator" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                <TextBlock Text="Highlights docked edges so hidden windows stay easy to locate" Style="{StaticResource FootnoteStyle}" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="EdgeHintSwitch" Grid.Column="1" Style="{StaticResource SwitchStyle}" Toggled="OnSettingToggled" />
+                        </Grid>
+
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="4">
+                                <Grid>
+                                    <TextBlock Text="Slide animation duration" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                    <TextBlock x:Name="EdgeSpeedValueText" Style="{StaticResource ValueStyle}" HorizontalAlignment="Right" />
+                                </Grid>
+                                <Slider x:Name="EdgeSpeedSlider" Style="{StaticResource SliderStyle}" ValueChanged="OnSliderChanged" />
+                            </StackPanel>
+                        </Grid>
+
+                        <local:ResponsiveGrid MinCellWidth="280" Gap="10" StretchLastRow="True">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Edge-hide active window shortcut" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                    <TextBlock x:Name="EdgeHideHkHint" Style="{StaticResource FootnoteStyle}" />
+                                </StackPanel>
+                                <Button x:Name="EdgeHideHkBtn" Grid.Column="1" Tag="edgeHide" Click="OnRecordHotkeyClicked" PreviewKeyDown="OnHotkeyPreviewKeyDown" />
+                                <Button x:Name="EdgeHideHkResetBtn" Grid.Column="2" Content="Reset" Tag="edgeHide" Click="OnResetHotkeyClicked" />
+                            </Grid>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Restore all edge windows shortcut" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                    <TextBlock x:Name="EdgeRestoreAllHkHint" Style="{StaticResource FootnoteStyle}" />
+                                </StackPanel>
+                                <Button x:Name="EdgeRestoreAllHkBtn" Grid.Column="1" Tag="edgeRestoreAll" Click="OnRecordHotkeyClicked" PreviewKeyDown="OnHotkeyPreviewKeyDown" />
+                                <Button x:Name="EdgeRestoreAllHkResetBtn" Grid.Column="2" Content="Reset" Tag="edgeRestoreAll" Click="OnResetHotkeyClicked" />
+                            </Grid>
+                        </local:ResponsiveGrid>
+
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="EdgeExclusionsBox" Header="Excluded processes (semicolon-separated)"
+                                     PlaceholderText="explorer.exe;SearchHost.exe" LostFocus="OnTextCommitted" />
+                            <Button x:Name="RestoreEdgeNowBtn" Grid.Column="1" VerticalAlignment="Bottom"
+                                    Content="Restore all hidden windows" Click="OnRestoreAllEdgeClicked" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- 2. Hot Corners & 8-Zone Edges -->
+            <StackPanel Spacing="10">
+                <TextBlock Text="Hot corners &amp; display edges" Style="{StaticResource SectionStyle}" />
+                <Border Style="{StaticResource TileStyle}">
+                    <StackPanel Spacing="14">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="Trigger actions on screen corners and edges" Style="{StaticResource RowTitleStyle}" />
+                                <TextBlock x:Name="HotCornersSubText" Style="{StaticResource FootnoteStyle}" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="HotCornersSwitch" Grid.Column="1" Style="{StaticResource SwitchStyle}"
+                                          AutomationProperties.Name="Trigger actions on screen corners and edges" Toggled="OnSettingToggled" />
+                        </Grid>
+
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="Show glowing zone indicator" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                <TextBlock Text="Shows a translucent accent edge highlight when entering an active zone" Style="{StaticResource FootnoteStyle}" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="HotCornersHintSwitch" Grid.Column="1" Style="{StaticResource SwitchStyle}" Toggled="OnSettingToggled" />
+                        </Grid>
+
+                        <local:ResponsiveGrid MinCellWidth="240" Gap="12" StretchLastRow="True">
+                            <StackPanel Spacing="4">
+                                <Grid>
+                                    <TextBlock Text="Hover dwell delay (ms)" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                    <TextBlock x:Name="HotDelayValueText" Style="{StaticResource ValueStyle}" HorizontalAlignment="Right" />
+                                </Grid>
+                                <Slider x:Name="HotDelaySlider" Style="{StaticResource SliderStyle}" ValueChanged="OnSliderChanged" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                                <Grid>
+                                    <TextBlock Text="Zone thickness (px)" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                    <TextBlock x:Name="HotSizeValueText" Style="{StaticResource ValueStyle}" HorizontalAlignment="Right" />
+                                </Grid>
+                                <Slider x:Name="HotSizeSlider" Style="{StaticResource SliderStyle}" ValueChanged="OnSliderChanged" />
+                            </StackPanel>
+                        </local:ResponsiveGrid>
+
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Toggle hot corners shortcut" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                <TextBlock x:Name="HotToggleHkHint" Style="{StaticResource FootnoteStyle}" />
+                            </StackPanel>
+                            <Button x:Name="HotToggleHkBtn" Grid.Column="1" Tag="hotToggle" Click="OnRecordHotkeyClicked" PreviewKeyDown="OnHotkeyPreviewKeyDown" />
+                            <Button x:Name="HotToggleHkResetBtn" Grid.Column="2" Content="Reset" Tag="hotToggle" Click="OnResetHotkeyClicked" />
+                        </Grid>
+
+                        <Border Background="{ThemeResource PageBrush}" CornerRadius="16" Padding="14">
+                            <StackPanel Spacing="12">
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox x:Name="MonitorSelector" HorizontalAlignment="Stretch" Header="Target display"
+                                              Style="{StaticResource DefaultComboBoxStyle}" SelectionChanged="OnMonitorSelectionChanged">
+                                        <ComboBox.ItemsPanel>
+                                            <ItemsPanelTemplate><StackPanel /></ItemsPanelTemplate>
+                                        </ComboBox.ItemsPanel>
+                                    </ComboBox>
+                                    <Button x:Name="SyncAllMonitorsBtn" Grid.Column="1" VerticalAlignment="Bottom"
+                                            Content="Sync to all displays" Click="OnSyncAllMonitorsClicked" />
+                                    <Button x:Name="SaveHotZonesBtn" Grid.Column="2" VerticalAlignment="Bottom"
+                                            Style="{StaticResource PrimaryButtonStyle}" Content="Apply hot-zone settings"
+                                            Click="OnSaveEnhanceConfigClicked" />
+                                </Grid>
+
+                                <!-- Bottom Screen Corners (Bottom-left & Bottom-right only) -->
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" /><ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button x:Name="ZoneBtn6" Grid.Column="0" HorizontalAlignment="Stretch" MinHeight="64" Tag="6" Click="OnZoneClicked" />
+                                    <Button x:Name="ZoneBtn4" Grid.Column="1" HorizontalAlignment="Stretch" MinHeight="64" Tag="4" Click="OnZoneClicked" />
+                                </Grid>
+
+                                <!-- Collapsible Screen Edges (4 zones) -->
+                                <Expander x:Name="ScreenEdgesExpander" Header="Screen edges (4 zones)" IsExpanded="False"
+                                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                    <Grid RowSpacing="8" ColumnSpacing="8">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" /><ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Button x:Name="ZoneBtn1" Grid.Row="0" Grid.Column="0" HorizontalAlignment="Stretch" MinHeight="56" Tag="1" Click="OnZoneClicked" />
+                                        <Button x:Name="ZoneBtn3" Grid.Row="0" Grid.Column="1" HorizontalAlignment="Stretch" MinHeight="56" Tag="3" Click="OnZoneClicked" />
+                                        <Button x:Name="ZoneBtn5" Grid.Row="1" Grid.Column="0" HorizontalAlignment="Stretch" MinHeight="56" Tag="5" Click="OnZoneClicked" />
+                                        <Button x:Name="ZoneBtn7" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" MinHeight="56" Tag="7" Click="OnZoneClicked" />
+                                    </Grid>
+                                </Expander>
+
+                                <!-- Selected Zone Multi-Rule Editor (Trigger Key + Action) -->
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="SelectedZoneTitleText" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center" />
+                                    <Button x:Name="AddZoneRuleBtn" Grid.Column="1" Content="+ Add rule" Click="OnAddZoneRuleClicked" />
+                                </Grid>
+
+                                <StackPanel x:Name="ZoneRulesPanel" Spacing="8" />
+
+                                <!-- Collapsible Legacy Click & Wheel Actions -->
+                                <Expander x:Name="AdvancedMouseExpander" Header="Advanced mouse triggers (click &amp; wheel)" IsExpanded="False"
+                                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                    <StackPanel Spacing="10">
+                                        <local:ResponsiveGrid MinCellWidth="200" Gap="10" StretchLastRow="True">
+                                            <ComboBox x:Name="ZoneClickCombo" HorizontalAlignment="Stretch" Header="Left-click action"
+                                                      Style="{StaticResource DefaultComboBoxStyle}" SelectionChanged="OnZoneActionChanged">
+                                                <ComboBox.ItemsPanel><ItemsPanelTemplate><StackPanel /></ItemsPanelTemplate></ComboBox.ItemsPanel>
+                                            </ComboBox>
+                                            <ComboBox x:Name="ZoneWheelUpCombo" HorizontalAlignment="Stretch" Header="Wheel up action"
+                                                      Style="{StaticResource DefaultComboBoxStyle}" SelectionChanged="OnZoneActionChanged">
+                                                <ComboBox.ItemsPanel><ItemsPanelTemplate><StackPanel /></ItemsPanelTemplate></ComboBox.ItemsPanel>
+                                            </ComboBox>
+                                            <ComboBox x:Name="ZoneWheelDownCombo" HorizontalAlignment="Stretch" Header="Wheel down action"
+                                                      Style="{StaticResource DefaultComboBoxStyle}" SelectionChanged="OnZoneActionChanged">
+                                                <ComboBox.ItemsPanel><ItemsPanelTemplate><StackPanel /></ItemsPanelTemplate></ComboBox.ItemsPanel>
+                                            </ComboBox>
+                                        </local:ResponsiveGrid>
+                                        <TextBox x:Name="ZoneArgBox" Header="Optional command / shortcut argument"
+                                                 PlaceholderText="e.g. notepad.exe or Ctrl+Shift+T" LostFocus="OnZoneArgLostFocus" />
+                                    </StackPanel>
+                                </Expander>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- 3. One-Stroke Global Mouse Gestures -->
+            <StackPanel Spacing="10">
+                <TextBlock Text="Global mouse gestures" Style="{StaticResource SectionStyle}" />
+                <Border Style="{StaticResource TileStyle}">
+                    <StackPanel Spacing="14">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="One-stroke mouse gestures anywhere on screen" Style="{StaticResource RowTitleStyle}" />
+                                <TextBlock x:Name="GesturesSubText" Style="{StaticResource FootnoteStyle}" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="GesturesSwitch" Grid.Column="1" Style="{StaticResource SwitchStyle}"
+                                          AutomationProperties.Name="One-stroke mouse gestures anywhere on screen" Toggled="OnSettingToggled" />
+                        </Grid>
+
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="Show glowing stroke trail and action preview" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                <TextBlock Text="Displays cyan vector trail and live recognized action pill while drawing" Style="{StaticResource FootnoteStyle}" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="GesturesTrailSwitch" Grid.Column="1" Style="{StaticResource SwitchStyle}" Toggled="OnSettingToggled" />
+                        </Grid>
+
+                        <local:ResponsiveGrid MinCellWidth="240" Gap="12" StretchLastRow="True">
+                            <ComboBox x:Name="GestureButtonCombo" HorizontalAlignment="Stretch" Header="Trigger mouse button"
+                                      Style="{StaticResource DefaultComboBoxStyle}" SelectionChanged="OnGestureButtonChanged">
+                                <ComboBox.ItemsPanel><ItemsPanelTemplate><StackPanel /></ItemsPanelTemplate></ComboBox.ItemsPanel>
+                                <ComboBoxItem Content="Right button" Tag="right" />
+                                <ComboBoxItem Content="Middle button" Tag="middle" />
+                                <ComboBoxItem Content="Side button (X1)" Tag="x1" />
+                                <ComboBoxItem Content="Side button (X2)" Tag="x2" />
+                            </ComboBox>
+                            <Grid ColumnSpacing="8" VerticalAlignment="Bottom">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Toggle gestures shortcut" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                    <TextBlock x:Name="GesturesToggleHkHint" Style="{StaticResource FootnoteStyle}" />
+                                </StackPanel>
+                                <Button x:Name="GesturesToggleHkBtn" Grid.Column="1" Tag="gesturesToggle" Click="OnRecordHotkeyClicked" PreviewKeyDown="OnHotkeyPreviewKeyDown" />
+                                <Button x:Name="GesturesToggleHkResetBtn" Grid.Column="2" Content="Reset" Tag="gesturesToggle" Click="OnResetHotkeyClicked" />
+                            </Grid>
+                        </local:ResponsiveGrid>
+
+                        <TextBox x:Name="GesturesExclusionsBox" Header="Excluded processes (games / CAD apps)"
+                                 PlaceholderText="blender.exe;cs2.exe" LostFocus="OnTextCommitted" />
+
+                        <!-- Interactive Custom Gesture Drawing Workbench -->
+                        <Border Background="{ThemeResource PageBrush}" CornerRadius="16" Padding="14">
+                            <StackPanel Spacing="12">
+                                <Grid>
+                                    <TextBlock Text="Custom gesture workbench (up to 64 gestures)" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                    <TextBlock x:Name="GestureCountText" Style="{StaticResource ValueStyle}" HorizontalAlignment="Right" />
+                                </Grid>
+
+                                <Grid ColumnSpacing="14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="220" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="220" Height="160" CornerRadius="14" Background="{ThemeResource CardBrush}"
+                                            BorderBrush="{ThemeResource CardStrokeBrush}" BorderThickness="1">
+                                        <Grid>
+                                            <Canvas x:Name="GestureDrawCanvas" Background="Transparent"
+                                                    PointerPressed="OnGestureCanvasPressed"
+                                                    PointerMoved="OnGestureCanvasMoved"
+                                                    PointerReleased="OnGestureCanvasReleased" />
+                                            <TextBlock x:Name="GestureCanvasHintText" Text="Draw stroke here" IsHitTestVisible="False"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" Style="{StaticResource FootnoteStyle}" />
+                                        </Grid>
+                                    </Border>
+
+                                    <StackPanel Grid.Column="1" Spacing="8">
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="120" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="GestureNameBox" Header="Gesture name" PlaceholderText="e.g. Close active window" />
+                                            <TextBox x:Name="GesturePatternBox" Grid.Column="1" Header="Direction pattern" PlaceholderText="DR" />
+                                        </Grid>
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <ComboBox x:Name="GestureActionCombo" HorizontalAlignment="Stretch" Header="Bound action"
+                                                      Style="{StaticResource DefaultComboBoxStyle}">
+                                                <ComboBox.ItemsPanel><ItemsPanelTemplate><StackPanel /></ItemsPanelTemplate></ComboBox.ItemsPanel>
+                                            </ComboBox>
+                                            <TextBox x:Name="GestureArgBox" Grid.Column="1" Header="Command / shortcut arg" PlaceholderText="Optional" />
+                                        </Grid>
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <Button x:Name="SaveGestureBtn" Style="{StaticResource PrimaryButtonStyle}" Content="Add / update gesture" Click="OnSaveGestureClicked" />
+                                            <Button Content="Clear canvas" Click="OnClearGestureCanvasClicked" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Grid>
+
+                                <StackPanel x:Name="GestureListPanel" Spacing="6" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- 4. Window Layout Snapshots -->
+            <StackPanel Spacing="10">
+                <TextBlock Text="Window layout snapshots" Style="{StaticResource SectionStyle}" />
+                <Border Style="{StaticResource TileStyle}">
+                    <StackPanel Spacing="14">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="Save and restore desktop window arrangements" Style="{StaticResource RowTitleStyle}" />
+                                <TextBlock x:Name="LayoutsSubText" Style="{StaticResource FootnoteStyle}" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="LayoutsSwitch" Grid.Column="1" Style="{StaticResource SwitchStyle}"
+                                          AutomationProperties.Name="Save and restore desktop window arrangements" Toggled="OnSettingToggled" />
+                        </Grid>
+
+                        <local:ResponsiveGrid MinCellWidth="280" Gap="10" StretchLastRow="True">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Capture layout shortcut" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                    <TextBlock x:Name="LayoutSaveHkHint" Style="{StaticResource FootnoteStyle}" />
+                                </StackPanel>
+                                <Button x:Name="LayoutSaveHkBtn" Grid.Column="1" Tag="layoutSave" Click="OnRecordHotkeyClicked" PreviewKeyDown="OnHotkeyPreviewKeyDown" />
+                                <Button x:Name="LayoutSaveHkResetBtn" Grid.Column="2" Content="Reset" Tag="layoutSave" Click="OnResetHotkeyClicked" />
+                            </Grid>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Restore latest layout shortcut" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                    <TextBlock x:Name="LayoutRestoreHkHint" Style="{StaticResource FootnoteStyle}" />
+                                </StackPanel>
+                                <Button x:Name="LayoutRestoreHkBtn" Grid.Column="1" Tag="layoutRestore" Click="OnRecordHotkeyClicked" PreviewKeyDown="OnHotkeyPreviewKeyDown" />
+                                <Button x:Name="LayoutRestoreHkResetBtn" Grid.Column="2" Content="Reset" Tag="layoutRestore" Click="OnResetHotkeyClicked" />
+                            </Grid>
+                        </local:ResponsiveGrid>
+
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="NewLayoutNameBox" Header="New snapshot name" PlaceholderText="e.g. Coding Workspace" />
+                            <Button x:Name="NewLayoutHkBtn" Grid.Column="1" VerticalAlignment="Bottom" Tag="newLayout"
+                                    Click="OnRecordHotkeyClicked" PreviewKeyDown="OnHotkeyPreviewKeyDown" />
+                            <Button x:Name="CaptureLayoutBtn" Grid.Column="2" VerticalAlignment="Bottom" Style="{StaticResource PrimaryButtonStyle}"
+                                    Content="Capture current layout" Click="OnCaptureLayoutClicked" />
+                        </Grid>
+
+                        <StackPanel x:Name="LayoutsListPanel" Spacing="8" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- 5. Alt-Drag & Always-on-Top Pushpin -->
+            <StackPanel Spacing="10">
+                <TextBlock Text="Quick drag &amp; always-on-top pin" Style="{StaticResource SectionStyle}" />
+                <Border Style="{StaticResource TileStyle}">
+                    <StackPanel Spacing="14">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="Drag or resize window from anywhere inside" Style="{StaticResource RowTitleStyle}" />
+                                <TextBlock x:Name="AltDragSubText" Style="{StaticResource FootnoteStyle}" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="AltDragSwitch" Grid.Column="1" Style="{StaticResource SwitchStyle}"
+                                          AutomationProperties.Name="Drag or resize window from anywhere inside" Toggled="OnSettingToggled" />
+                        </Grid>
+
+                        <local:ResponsiveGrid MinCellWidth="240" Gap="12" StretchLastRow="True">
+                            <ComboBox x:Name="AltDragModCombo" HorizontalAlignment="Stretch" Header="Drag / resize modifier"
+                                      Style="{StaticResource DefaultComboBoxStyle}" SelectionChanged="OnAltModChanged">
+                                <ComboBox.ItemsPanel><ItemsPanelTemplate><StackPanel /></ItemsPanelTemplate></ComboBox.ItemsPanel>
+                                <ComboBoxItem Content="Alt" Tag="alt" />
+                                <ComboBoxItem Content="Ctrl + Alt" Tag="ctrl_alt" />
+                                <ComboBoxItem Content="Shift + Alt" Tag="shift_alt" />
+                                <ComboBoxItem Content="Ctrl + Shift" Tag="ctrl_shift" />
+                            </ComboBox>
+                            <TextBox x:Name="AltDragExclusionsBox" Header="Excluded processes"
+                                     PlaceholderText="photoshop.exe" LostFocus="OnTextCommitted" />
+                        </local:ResponsiveGrid>
+
+                        <Border Height="1" Background="{ThemeResource SeparatorBrush}" />
+
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="Always-on-top window pin" Style="{StaticResource RowTitleStyle}" />
+                                <TextBlock x:Name="PinTopSubText" Style="{StaticResource FootnoteStyle}" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="PinTopSwitch" Grid.Column="1" Style="{StaticResource SwitchStyle}"
+                                          AutomationProperties.Name="Always-on-top window pin" Toggled="OnSettingToggled" />
+                        </Grid>
+
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="Show clickable top-left red pushpin badge" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                <TextBlock Text="Displays a top-left red pushpin badge on pinned windows and hover quick-pin corner" Style="{StaticResource FootnoteStyle}" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="PinBadgeSwitch" Grid.Column="1" Style="{StaticResource SwitchStyle}" Toggled="OnSettingToggled" />
+                        </Grid>
+
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Toggle always-on-top shortcut" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                <TextBlock x:Name="PinTopHkHint" Style="{StaticResource FootnoteStyle}" />
+                            </StackPanel>
+                            <Button x:Name="PinTopHkBtn" Grid.Column="1" Tag="pinTop" Click="OnRecordHotkeyClicked" PreviewKeyDown="OnHotkeyPreviewKeyDown" />
+                            <Button x:Name="PinTopHkResetBtn" Grid.Column="2" Content="Reset" Tag="pinTop" Click="OnResetHotkeyClicked" />
+                            <Button Grid.Column="3" Content="Unpin all windows" Click="OnUnpinAllClicked" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- 6. Pin Screenshots & Offline OCR -->
+            <StackPanel Spacing="10">
+                <TextBlock Text="Screenshot pin &amp; offline OCR" Style="{StaticResource SectionStyle}" />
+                <Border Style="{StaticResource TileStyle}">
+                    <StackPanel Spacing="14">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="Scroll wheel adjusts pinned screenshot opacity" Style="{StaticResource RowTitleStyle}" />
+                                <TextBlock x:Name="PinWheelSubText" Style="{StaticResource FootnoteStyle}"
+                                           Text="Wheel changes opacity (64..255) · Hold Ctrl + Wheel to zoom" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="PinWheelOpacitySwitch" Grid.Column="1" Style="{StaticResource SwitchStyle}"
+                                          AutomationProperties.Name="Scroll wheel adjusts pinned screenshot opacity" Toggled="OnSettingToggled" />
+                        </Grid>
+
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="Auto-translate after quick OCR" Style="{StaticResource RowTitleStyle}" />
+                                <TextBlock Style="{StaticResource FootnoteStyle}"
+                                           Text="Translates recognized text with your AI engine and overlays translated blocks onto the screenshot." />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="QuickOcrAutoTransSwitch" Grid.Column="1" Style="{StaticResource SwitchStyle}"
+                                          AutomationProperties.Name="Auto-translate after quick OCR" Toggled="OnSettingToggled" />
+                        </Grid>
+
+                        <local:ResponsiveGrid MinCellWidth="280" Gap="10" StretchLastRow="True">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Annotated screenshot shortcut" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                    <TextBlock x:Name="ScreenshotHkHint" Style="{StaticResource FootnoteStyle}" />
+                                </StackPanel>
+                                <Button x:Name="ScreenshotHkBtn" Grid.Column="1" Tag="screenshot" Click="OnRecordHotkeyClicked" PreviewKeyDown="OnHotkeyPreviewKeyDown" />
+                                <Button x:Name="ScreenshotHkResetBtn" Grid.Column="2" Content="Reset" Tag="screenshot" Click="OnResetHotkeyClicked" />
+                            </Grid>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Quick capture &amp; pin shortcut" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                    <TextBlock x:Name="QuickPinHkHint" Style="{StaticResource FootnoteStyle}" />
+                                </StackPanel>
+                                <Button x:Name="QuickPinHkBtn" Grid.Column="1" Tag="quickPin" Click="OnRecordHotkeyClicked" PreviewKeyDown="OnHotkeyPreviewKeyDown" />
+                                <Button x:Name="QuickPinHkResetBtn" Grid.Column="2" Content="Reset" Tag="quickPin" Click="OnResetHotkeyClicked" />
+                            </Grid>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Quick offline OCR shortcut" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                    <TextBlock x:Name="QuickOcrHkHint" Style="{StaticResource FootnoteStyle}" />
+                                </StackPanel>
+                                <Button x:Name="QuickOcrHkBtn" Grid.Column="1" Tag="quickOcr" Click="OnRecordHotkeyClicked" PreviewKeyDown="OnHotkeyPreviewKeyDown" />
+                                <Button x:Name="QuickOcrHkResetBtn" Grid.Column="2" Content="Reset" Tag="quickOcr" Click="OnResetHotkeyClicked" />
+                            </Grid>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Quick translate screenshot shortcut" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                    <TextBlock x:Name="QuickTransHkHint" Style="{StaticResource FootnoteStyle}" />
+                                </StackPanel>
+                                <Button x:Name="QuickTransHkBtn" Grid.Column="1" Tag="quickTranslate" Click="OnRecordHotkeyClicked" PreviewKeyDown="OnHotkeyPreviewKeyDown" />
+                                <Button x:Name="QuickTransHkResetBtn" Grid.Column="2" Content="Reset" Tag="quickTranslate" Click="OnResetHotkeyClicked" />
+                            </Grid>
+                        </local:ResponsiveGrid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

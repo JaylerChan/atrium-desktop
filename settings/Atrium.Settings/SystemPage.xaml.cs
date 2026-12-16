@@ -35,11 +35,13 @@ public sealed partial class SystemPage : UserControl
         PopulateLanguagePicker();
         StartupSwitch.IsEnabled = !CoreClient.Development;
         StartupMethodPicker.IsEnabled = !CoreClient.Development;
+        StartupElevatedSwitch.IsEnabled = !CoreClient.Development;
         if (CoreClient.Development)
         {
             string tip = Loc.T("Development builds do not change Windows startup.");
             ToolTipService.SetToolTip(StartupSwitch, tip);
             ToolTipService.SetToolTip(StartupMethodPicker, tip);
+            ToolTipService.SetToolTip(StartupElevatedSwitch, tip);
         }
     }
 
@@ -48,11 +50,12 @@ public sealed partial class SystemPage : UserControl
         HideTaskbarSwitch.IsOn = s.HideTaskbar;
         KeepTaskbarWindowSwitch.IsOn = s.HideTaskbarKeepWindow;
         PeekSwitch.IsOn = s.WindowPeek;
-        HideBannersSwitch.IsOn = s.HideBanners;
         WinKeySwitch.IsOn = s.WinKeyStart;
         WinNumbersSwitch.IsOn = s.WinNumbers;
         RemoteVisibleSwitch.IsOn = s.RemoteVisible;
         StartupSwitch.IsOn = s.StartOnLogin;
+        StartupElevatedSwitch.IsOn = s.StartupElevated;
+        AlwaysRunAsAdminSwitch.IsOn = s.AlwaysRunAsAdmin;
         UpdateStartupMethodState(s);
 
         string currentLanguage = s.Language == "zh" ? "zh-Hans" : s.Language;
@@ -69,6 +72,7 @@ public sealed partial class SystemPage : UserControl
         string mode = s.StartupMode == "task" ? "task" : "run";
         StartupMethodPicker.SelectedIndex = mode == "task" ? 1 : 0;
         StartupMethodPicker.IsEnabled = !CoreClient.Development && s.StartOnLogin;
+        StartupElevatedSwitch.IsEnabled = !CoreClient.Development && s.StartOnLogin && mode == "task";
     }
 
     // The picker follows locales/manifest.json: adding a language file and a
@@ -99,6 +103,7 @@ public sealed partial class SystemPage : UserControl
         {
             s.StartOnLogin = StartupSwitch.IsOn;
             StartupMethodPicker.IsEnabled = !CoreClient.Development && s.StartOnLogin;
+            StartupElevatedSwitch.IsEnabled = !CoreClient.Development && s.StartOnLogin && s.StartupMode == "task";
         });
     }
 
@@ -108,13 +113,19 @@ public sealed partial class SystemPage : UserControl
         if (StartupMethodPicker.SelectedItem is not ComboBoxItem { Tag: string raw }) return;
         string mode = raw == "task" ? "task" : "run";
         if (string.Equals(_settings().StartupMode, mode, StringComparison.Ordinal)) return;
-        Apply(s => s.StartupMode = mode);
+        Apply(s =>
+        {
+            s.StartupMode = mode;
+            StartupElevatedSwitch.IsEnabled = !CoreClient.Development && s.StartOnLogin && mode == "task";
+        });
     }
+
+    private void OnStartupElevatedToggled(object sender, RoutedEventArgs e) => Apply(s => s.StartupElevated = StartupElevatedSwitch.IsOn);
+    private void OnAlwaysRunAsAdminToggled(object sender, RoutedEventArgs e) => Apply(s => s.AlwaysRunAsAdmin = AlwaysRunAsAdminSwitch.IsOn);
 
     private void OnHideTaskbarToggled(object sender, RoutedEventArgs e) => Apply(s => s.HideTaskbar = HideTaskbarSwitch.IsOn);
     private void OnKeepTaskbarWindowToggled(object sender, RoutedEventArgs e) => Apply(s => s.HideTaskbarKeepWindow = KeepTaskbarWindowSwitch.IsOn);
     private void OnPeekToggled(object sender, RoutedEventArgs e) => Apply(s => s.WindowPeek = PeekSwitch.IsOn);
-    private void OnHideBannersToggled(object sender, RoutedEventArgs e) => Apply(s => s.HideBanners = HideBannersSwitch.IsOn);
     private void OnWinKeyToggled(object sender, RoutedEventArgs e) => Apply(s => s.WinKeyStart = WinKeySwitch.IsOn);
     private void OnWinNumbersToggled(object sender, RoutedEventArgs e) => Apply(s => s.WinNumbers = WinNumbersSwitch.IsOn);
     private void OnRemoteVisibleToggled(object sender, RoutedEventArgs e) => Apply(s => s.RemoteVisible = RemoteVisibleSwitch.IsOn);

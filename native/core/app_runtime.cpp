@@ -1,6 +1,7 @@
 #include "app_runtime.h"
 
 #include "app_handlers.h"
+#include "wallpaper/controller.h"
 #include "app_launch.h"
 #include "bar.h"
 #include "clock.h"
@@ -16,12 +17,23 @@
 #include "render/shutdown_wait.h"
 #include "resource.h"
 #include "settings_server.h"
+#include "shell/agent_monitor.h"
+#include "shell/ai_usage_monitor.h"
 #include "shell/app_catalog.h"
+#include "shell/clipboard_store.h"
 #include "shell/desktop_agent_client.h"
 #include "shell/feishu_source.h"
+#include "shell/file_shelf.h"
+#include "shell/ime_assistant.h"
 #include "shell/jump_list.h"
+#include "shell/llm_cli.h"
+#include "shell/mail_client.h"
+#include "shell/ocr_engine.h"
 #include "shell/notification_listener.h"
+#include "shell/productivity_store.h"
+#include "shell/process_freezer.h"
 #include "shell/process_integrity.h"
+#include "shell/quick_drop_service.h"
 #include "shell/shell_icon.h"
 #include "shell/shell_launch.h"
 #include "shell/system_chrome.h"
@@ -31,20 +43,32 @@
 #include "shell/wechat_source.h"
 #include "shell/win_key.h"
 #include "ui/calendar_panel.h"
+#include "ui/clipboard_popup.h"
 #include "ui/control_center.h"
 #include "ui/desktop_widgets.h"
+#include "ui/dynamic_island.h"
 #include "ui/genie_minimize.h"
 #include "ui/glass_menu.h"
 #include "ui/ime_bubble.h"
+#include "ui/mail_compose.h"
+#include "ui/memory_cleaner_panel.h"
 #include "ui/menu_bar.h"
 #include "ui/notifications.h"
 #include "shell/games.h"
+#include "ui/screenshot_overlay.h"
+#include "ui/window_enhance.h"
+#include "ui/screenshot_pin.h"
 #include "ui/stage_host.h"
 #include "ui/start_menu.h"
+#include "ui/stats_overlay.h"
+#include "ui/translate_popup.h"
 #include "ui/tray_panel.h"
 #include "ui/window_preview.h"
+#include "ui/workspace_popup.h"
 #include "win32_path.h"
 
+#include <winrt/Windows.Data.Json.h>
+#include <winrt/Windows.Foundation.Collections.h>
 #include <shellapi.h>
 
 #include <algorithm>
@@ -145,6 +169,7 @@ void MakeExtras(HINSTANCE instance)
 {
     g_app.extras = std::make_unique<ExtrasHost>(instance, *g_app.catalog, [](const std::function<void(Bar&)>& each) { ForBars(each); });
     g_app.extras->onPanelsChanged = [] { g_app.notes->PanelsChanged(); };
+    g_app.extras->onStackDropLayoutChanged = [] { SyncDesktopDropBars(); };
     g_app.extras->onOpenSettings = [](const wchar_t* page) { OpenSettings(page); };
     g_app.extras->SetAppMenu(ShowCatalogMenu, g_app.menu.get());
 }
@@ -203,8 +228,12 @@ struct RemoteDropPayload {
     uint64_t epoch = 0;
 };
 
-void InitializeDesktopAgent()
+} // namespace
+
+void EnsureDesktopAgentInitialized()
 {
+    if (g_app.desktopAgent || g_app.desktopAgentStopping.load())
+        return;
     if (CurrentPrivilegeMode() != PrivilegeMode::ElevatedSplit)
         return;
     g_app.desktopAgentStopping.store(false);
@@ -271,9 +300,9 @@ void InitializeDesktopAgent()
     g_app.desktopAgent = std::make_unique<DesktopAgentClient>(std::move(cb), std::move(opts));
     if (g_app.tray)
         g_app.tray->SetDesktopAgent(g_app.desktopAgent.get());
+    if (g_app.displaysReady && g_app.bar)
+        SyncDesktopDropBars();
 }
-
-} // namespace
 
 AppState g_app;
 
@@ -467,6 +496,7 @@ void Reorder(const std::wstring& key, int to) { ReorderBarTask(MenuEnv(), key, t
 void InitializeSubsystems(HINSTANCE instance, Settings& settings)
 {
     StartShellLaunch();
+    wallpaper::RestoreIfEnabled();
     g_app.bar = std::make_unique<Bar>(instance, g_app.capturable);
     g_app.activeBar = g_app.bar.get();
     Surface::SetGlassHost(g_app.bar.get());
@@ -503,18 +533,376 @@ void InitializeSubsystems(HINSTANCE instance, Settings& settings)
             names.push_back(AppCatalog::PinFor(app));
         return names;
     });
-    InitializeDesktopAgent();
+    EnsureDesktopAgentInitialized();
     g_app.trayPanel = std::make_unique<TrayPanel>(instance, *g_app.tray);
     g_app.trayPanel->onSystemTray = OpenTray;
+    g_app.trayPanel->onBeforeActivate = [](const TrayIcon& icon) {
+        if (!g_app.freezer)
+            return;
+        if (icon.pid > 4)
+            g_app.freezer->ThawPid(icon.pid);
+        if (!icon.exe.empty())
+            g_app.freezer->ThawExe(icon.exe);
+        if (g_app.stage)
+            g_app.stage->InvalidateAll();
+    };
     g_app.trayPanel->SetAttention(g_app.tasks->Snapshot(true));
     g_app.control = std::make_unique<ControlCenter>(instance);
     g_app.control->onChanged = UpdateStatus, g_app.control->onStage = SetStageManager;
     g_app.start->onStatusRequest = UpdateStatus;
     g_app.calendar = std::make_unique<CalendarPanel>(instance);
     InitializeMenuBar(instance);
+    g_app.llmCli = std::make_unique<LlmCliManager>();
+    g_app.translate = std::make_unique<TranslatePopup>(instance, g_app.host, g_app.llmCli.get());
+    g_app.clipboard = std::make_unique<ClipboardStore>();
+    g_app.clipboardPopup = std::make_unique<ClipboardPopup>(instance, g_app.host, g_app.clipboard.get());
+    g_app.shelf = std::make_unique<FileShelfStore>();
+    g_app.agentMonitor = std::make_unique<AgentMonitor>();
+    g_app.mail = std::make_unique<MailManager>();
+    g_app.mailCompose = std::make_unique<MailComposePopup>(instance, g_app.mail.get());
+    g_app.pins = std::make_unique<PinManager>(instance);
+    g_app.screenshot = std::make_unique<ScreenshotOverlay>(instance, g_app.host, g_app.pins.get());
+    g_app.productivity = std::make_unique<ProductivityStore>();
+    g_app.workspace = std::make_unique<WorkspacePopup>(instance, g_app.productivity.get());
+    WindowEnhance::Callbacks enhanceCb;
+    enhanceCb.onScreenshotAnnotate = [] {
+        if (g_app.screenshot) g_app.screenshot->StartCapture(ScreenshotOverlay::CaptureMode::Annotate);
+    };
+    enhanceCb.onScreenshotPin = [] {
+        if (g_app.screenshot) g_app.screenshot->StartCapture(ScreenshotOverlay::CaptureMode::QuickPin);
+    };
+    enhanceCb.onScreenshotOcr = [] {
+        if (g_app.screenshot) g_app.screenshot->StartCapture(ScreenshotOverlay::CaptureMode::QuickOcr);
+    };
+    enhanceCb.onScreenshotTranslate = [] {
+        if (g_app.screenshot) g_app.screenshot->StartCapture(ScreenshotOverlay::CaptureMode::QuickTranslate);
+    };
+    enhanceCb.onToggleIsland = [] {
+        if (g_app.island) g_app.island->ToggleExpand();
+    };
+    enhanceCb.onOpenClipboard = [] {
+        if (g_app.clipboardPopup) g_app.clipboardPopup->Toggle();
+    };
+    enhanceCb.onOpenTranslate = [] {
+        if (g_app.translate) g_app.translate->Toggle(true);
+    };
+    enhanceCb.onOpenSettings = [] { OpenSettings(L"windowenhance"); };
+    enhanceCb.queryExtraOccupiedRects = [] { return g_app.stage ? g_app.stage->VisibleStripRects() : std::vector<RECT>{}; };
+    enhanceCb.onSnapLayoutCycled = [](const std::wstring& id) {
+        if (g_app.server && !id.empty())
+            g_app.server->Modify([id](Settings& s) { s.cwSnapZonesActiveLayoutId = id; });
+    };
+    g_app.windowEnhance = std::make_unique<WindowEnhance>(instance, g_app.host, std::move(enhanceCb));
+    AddClipboardFormatListener(g_app.host);
+
+    g_app.pins->onOcrReady = [](const std::wstring& txt, const std::wstring& err) {
+        if (g_app.screenshot)
+            g_app.screenshot->ShowOcrResult(txt, err);
+    };
+    g_app.pins->onSendToTranslate = [](const std::wstring& txt) {
+        if (g_app.translate)
+            g_app.translate->ShowWithText(txt, true);
+    };
+    g_app.pins->onTranslatePrompt = [](const std::wstring& prompt, PinManager::TranslateProgressFn onProgress) {
+        if (!g_app.llmCli || !g_app.server) {
+            onProgress(L"", true, false, L"Translator unavailable");
+            return;
+        }
+        const Settings s = g_app.server->Current();
+        TranslateRequest req;
+        req.backend = s.islandTranslateCli;
+        req.model = s.islandTranslateModel;
+        req.effort = s.islandTranslateEffort;
+        req.targetLang = s.islandTranslateTarget;
+        req.usePrewarm = s.islandTranslatePrewarm;
+        req.customPrompt = prompt;
+        auto acc = std::make_shared<std::wstring>();
+        g_app.llmCli->StartTranslate(req, [acc, cb = std::move(onProgress)](const TranslateUpdate& ev) {
+            if (!ev.textChunk.empty())
+                *acc += ev.textChunk;
+            if (cb)
+                cb(*acc, ev.done, ev.ok, ev.error);
+        });
+    };
+    g_app.screenshot->onSendToTranslate = [](const std::wstring& txt) {
+        if (g_app.translate)
+            g_app.translate->ShowWithText(txt, true);
+    };
+    g_app.productivity->onChanged = [] {
+        if (g_app.island && g_app.productivity)
+            g_app.island->SetProductivityState(g_app.productivity->OpenTodoCount(), g_app.productivity->ActiveTimerSummary());
+        if (g_app.host && g_app.productivity) {
+            if (g_app.productivity->HasRunningTimer())
+                SetTimer(g_app.host, kProductivityTimer, 1000, nullptr);
+            else
+                KillTimer(g_app.host, kProductivityTimer);
+        KillTimer(g_app.host, kWallpaperBgmTimer);
+        }
+    };
+
+    g_app.clipboard->onChanged = [host = g_app.host] {
+        if (host)
+            PostMessageW(host, WM_ATRIUM_CLIP_CHANGED, 0, 0);
+    };
+    g_app.shelf->onChanged = [] {
+        if (g_app.island && g_app.shelf)
+            g_app.island->SetShelfItems(g_app.shelf->List());
+    };
+    g_app.agentMonitor->onUpdated = [host = g_app.host] {
+        if (host)
+            PostMessageW(host, WM_ATRIUM_AGENT_UPDATE, 0, 0);
+    };
+    g_app.mail->onUpdated = [host = g_app.host] {
+        if (host)
+            PostMessageW(host, WM_ATRIUM_MAIL_UPDATE, 0, 0);
+    };
+    g_app.mail->onNewMail = [host = g_app.host](const MailMessage& msg) {
+        if (host)
+            PostOwned(host, WM_ATRIUM_MAIL_NOTICE, 0, std::make_unique<MailMessage>(msg));
+    };
+
+    g_app.island = std::make_unique<DynamicIsland>(instance);
+    g_app.island->menuBarRect = [] { return (g_app.menuBar && g_app.menuBar->On()) ? g_app.menuBar->BarRect() : RECT{}; };
+    g_app.island->menuBarHeightDip = [] { return g_app.menuBar ? g_app.menuBar->BarHeightDip() : 24.f; };
+    g_app.island->onActivateNotice = [](const Notice& n) { return RunNoticeAction(NoticeEnv(), n); };
+    g_app.island->onMediaCommand = [](MediaCommand cmd) {
+        if (g_app.extras)
+            g_app.extras->ControlMedia(cmd);
+    };
+    g_app.island->onWallpaperBgmCommand = [](const std::wstring& op) {
+        std::wstring err;
+        wallpaper::ExecuteMusicCommand(L"{\"op\":\"" + op + L"\"}", err);
+    };
+    if (g_app.host)
+        SetTimer(g_app.host, kWallpaperBgmTimer, 1500, nullptr);
+    g_app.island->onOpenTranslate = [] {
+        if (g_app.translate)
+            g_app.translate->Toggle(true);
+    };
+    g_app.island->onOpenClipboard = [] {
+        if (g_app.clipboardPopup)
+            g_app.clipboardPopup->Toggle();
+    };
+    g_app.island->onOpenScreenshot = [] {
+        if (g_app.screenshot)
+            g_app.screenshot->StartCapture();
+    };
+    g_app.island->onOpenWorkspace = [](int tabIdx) {
+        if (g_app.workspace)
+            g_app.workspace->Open(WorkspacePopup::Tab(std::clamp(tabIdx, 0, 2)));
+    };
+    g_app.island->onOpenSettings = [] { OpenSettings(L"notify"); };
+    g_app.island->onPlacementChanged = [] { SyncDesktopDropBars(); };
+    g_app.island->onShelfDropPaths = [](const std::vector<std::wstring>& paths) {
+        if (g_app.shelf)
+            g_app.shelf->AddPaths(paths);
+    };
+    g_app.island->onShelfPeers = [] {
+        std::vector<DynamicIsland::ShelfPeer> result;
+        if (!g_app.quickDrop)
+            return result;
+        for (const auto& peer : g_app.quickDrop->PeerList())
+            result.push_back({peer.alias, peer.fingerprint, peer.detail});
+        return result;
+    };
+    g_app.island->onShelfSend = [](const std::wstring& fingerprint, const std::vector<std::wstring>& paths) {
+        if (g_app.quickDrop)
+            g_app.quickDrop->SendTo(fingerprint, paths);
+    };
+    g_app.island->onShelfRemove = [](int64_t id) {
+        if (g_app.shelf)
+            g_app.shelf->Remove(id);
+    };
+    g_app.island->onShelfClear = [] {
+        if (g_app.shelf)
+            g_app.shelf->Clear();
+    };
+    g_app.island->onAgentResolve = [](uint64_t id, bool allow) {
+        if (g_app.agentMonitor)
+            g_app.agentMonitor->ResolveApproval(id, allow);
+    };
+    g_app.island->onQuickDropResolve = [](uint64_t id, bool allow) {
+        if (g_app.quickDrop)
+            g_app.quickDrop->ResolveApproval(id, allow);
+    };
+    g_app.island->onMailSync = [] {
+        if (g_app.mail)
+            g_app.mail->SyncNow();
+    };
+    g_app.island->onMailMarkRead = [](const std::wstring& accId, uint32_t uid) {
+        if (g_app.mail)
+            g_app.mail->MarkReadAsync(accId, uid);
+    };
+    g_app.island->onMailCompose = [](const std::wstring& accId, const std::wstring& to, const std::wstring& subj) {
+        if (g_app.mailCompose)
+            g_app.mailCompose->Open(accId, to, subj);
+    };
+    g_app.notes->onNoticePosted = [](const Notice& n, bool silent) {
+        if (g_app.island)
+            g_app.island->PostNotice(n, silent);
+    };
+    g_app.notes->onNoticeWithdrawn = [](const Notice& n) {
+        if (g_app.island)
+            g_app.island->WithdrawNotice(n);
+    };
+    g_app.extras->onMediaChanged = [](const MediaSnapshot& snap) {
+        if (g_app.island)
+            g_app.island->SetMedia(snap);
+    };
+    g_app.menuBar->onLayoutChanged = [] {
+        if (g_app.island)
+            g_app.island->SyncPlacement();
+    };
+    g_app.stats = std::make_unique<StatsOverlay>(instance, g_app.host, g_app.menu.get());
+    g_app.stats->onMoved = [](int x, int y) {
+        if (g_app.server)
+            g_app.server->Modify([x, y](Settings& s) {
+                s.statsCustomPos = true;
+                s.statsPosX = x;
+                s.statsPosY = y;
+            });
+    };
+    g_app.stats->onResetPosition = [] {
+        if (g_app.server)
+            g_app.server->Modify([](Settings& s) {
+                s.statsCustomPos = false;
+                s.statsPosX = 0;
+                s.statsPosY = 0;
+            });
+    };
+    g_app.stats->onClickThroughChanged = [](bool on) {
+        if (g_app.server)
+            g_app.server->Modify([on](Settings& s) { s.statsClickThrough = on; });
+    };
+    g_app.stats->onShowVramChanged = [](bool on) {
+        if (g_app.server)
+            g_app.server->Modify([on](Settings& s) { s.statsShowVram = on; });
+    };
+    g_app.stats->onMenuBarStats = [](const std::wstring& full, const std::wstring& compact) {
+        if (g_app.menuBar)
+            g_app.menuBar->SetStats(full, compact);
+    };
+    g_app.stats->onPlacementChanged = [](const std::wstring& placement) {
+        if (g_app.server)
+            g_app.server->Modify([placement](Settings& s) {
+                s.statsPlacement = placement;
+                if (placement == L"menubar")
+                    s.menuBar = true;
+            });
+    };
+    g_app.stats->onOpenSettings = [] { OpenSettings(L"stats"); };
+    g_app.stats->onOpenMemClean = [] {
+        if (g_app.memClean)
+            g_app.memClean->Open();
+    };
+    g_app.stats->onQuickMemClean = [] {
+        if (g_app.memClean)
+            g_app.memClean->TriggerCleanAsync(MemoryCleanMode::Smart, true);
+    };
+    auto queryAppMemoryWithFreezeState = [](bool sortByCommit) {
+        AppMemorySnapshot snap = QueryAppMemorySnapshot(sortByCommit, 24);
+        if (g_app.freezer) {
+            for (AppMemoryGroup& app : snap.apps) {
+                FreezeState fs = FreezeState::None;
+                if (app.primaryPid > 4)
+                    fs = g_app.freezer->GetPidFreezeState(app.primaryPid);
+                if (fs == FreezeState::None && app.primaryHwnd && IsWindow(app.primaryHwnd))
+                    fs = g_app.freezer->GetWindowFreezeState(app.primaryHwnd);
+                app.isFrozen = (fs != FreezeState::None);
+                app.isBreathing = (fs == FreezeState::FrozenBreathing);
+            }
+        }
+        return snap;
+    };
+    auto toggleAppFreeze = [](DWORD pid, HWND hwnd, bool currentlyFrozen) {
+        if (!g_app.freezer)
+            return;
+        if (currentlyFrozen) {
+            if (pid > 4)
+                g_app.freezer->ThawPid(pid);
+            if (hwnd && IsWindow(hwnd))
+                g_app.freezer->ThawWindow(hwnd);
+        } else if (hwnd && IsWindow(hwnd)) {
+            g_app.freezer->FreezeWindow(hwnd, false, {}, false);
+        }
+        if (g_app.stage)
+            g_app.stage->InvalidateAll();
+    };
+    g_app.island->onOpenMemClean = [] {
+        if (g_app.memClean)
+            g_app.memClean->Open();
+    };
+    g_app.island->onQueryAppMemory = queryAppMemoryWithFreezeState;
+    g_app.island->onQuickSmartClean = [] {
+        if (g_app.memClean)
+            g_app.memClean->TriggerCleanAsync(MemoryCleanMode::Smart, true);
+    };
+    g_app.island->onToggleAppFreeze = toggleAppFreeze;
+    g_app.memClean = std::make_unique<MemoryCleanerPanel>(instance, g_app.host);
+    g_app.memClean->onQueryAppMemory = queryAppMemoryWithFreezeState;
+    g_app.memClean->onToggleAppFreeze = toggleAppFreeze;
+    g_app.aiUsage = std::make_unique<AiUsageMonitor>();
+    g_app.aiUsage->Start();
+    g_app.quickDrop = std::make_unique<QuickDropService>();
+    // The transfer thread must not touch the island: the shelf and the notification are host-thread work.
+    g_app.quickDrop->onFilesReceived = [](const std::vector<std::wstring>& paths) {
+        if (g_app.host && !paths.empty())
+            PostOwned(g_app.host, WM_ATRIUM_QUICKDROP_FILES, 0, std::make_unique<std::vector<std::wstring>>(paths));
+    };
+    g_app.quickDrop->onTransferFinished = [](const std::wstring& alias, size_t files, const std::wstring& error) {
+        if (!g_app.host)
+            return;
+        auto result = std::make_unique<QuickDropSendResult>();
+        result->alias = alias;
+        result->files = files;
+        result->error = error;
+        PostOwned(g_app.host, WM_ATRIUM_QUICKDROP_SENT, 0, std::move(result));
+    };
+    g_app.quickDrop->onApprovalsChanged = [] {
+        if (g_app.host)
+            PostMessageW(g_app.host, WM_ATRIUM_QUICKDROP_APPROVAL, 0, 0);
+    };
+    g_app.quickDrop->Apply(settings);
+    g_app.memClean->onOpenSettings = [] { OpenSettings(L"memclean"); };
+    g_app.memClean->onConfigEdited = [](const MemoryCleanerConfig& cfg) {
+        if (g_app.server) {
+            g_app.server->Modify([&cfg](Settings& s) {
+                s.memCleanAutoEnabled = cfg.autoCleanEnabled;
+                s.memCleanThresholdPercent = cfg.thresholdPercent;
+                s.memCleanIntervalMinutes = cfg.intervalMinutes;
+                s.memCleanPauseInGame = cfg.pauseInGame;
+                s.memCleanOnGameExit = cfg.autoCleanOnGameExit;
+                s.memCleanShowNotification = cfg.showNotification;
+            });
+        }
+    };
+    g_app.memClean->onNotify = [](const std::wstring& title, const std::wstring& body) {
+        if (g_app.notes) {
+            Notice n;
+            n.source = L"system";
+            n.app = Tr(L"Memory Cleaner");
+            n.title = title;
+            n.body = body;
+            n.time = GetTickCount64();
+            n.unread = true;
+            g_app.notes->Post(n);
+        }
+    };
     g_app.widgets = std::make_unique<DesktopWidgets>(instance);
     g_app.widgets->ReloadLanguage();
+    g_app.freezer = std::make_unique<ProcessFreezer>();
+    g_app.freezer->RecoverFromDisk();
+    g_app.freezer->onChanged = [host = g_app.host] {
+        if (host)
+            PostMessageW(host, WM_ATRIUM_FREEZE_CHANGED, 0, 0);
+    };
     g_app.stage = std::make_unique<StageHost>(instance, *g_app.tasks);
+    g_app.stage->SetFreezer(g_app.freezer.get());
+    g_app.stage->isSnapZonesActive = [] { return g_app.windowEnhance && g_app.windowEnhance->IsSnapZonesActive(); };
+    g_app.stage->onEdgeShelveHoverChanged = [](bool active) {
+        if (g_app.windowEnhance)
+            g_app.windowEnhance->SetEdgeShelveDockSuppress(active);
+    };
     g_app.stage->onCoverSoon = [](HMONITOR monitor) {
         ForBars([&](Bar& bar) {
             if (bar.Monitor() == monitor)
@@ -538,11 +926,26 @@ void InitializeSubsystems(HINSTANCE instance, Settings& settings)
     };
     TaskModel::SetWindowSteps([](HWND w, std::function<void()> step) { return g_app.genie && g_app.genie->Minimize(w, std::move(step)); },
                               [](HWND w, std::function<void()> step) { return g_app.genie && g_app.genie->Restore(w, std::move(step)); });
+    TaskModel::SetBeforeActivateWindow([](HWND w, bool onUiThread) {
+        if (g_app.freezer)
+            g_app.freezer->ThawWindow(w);
+        if (onUiThread && g_app.stage)
+            g_app.stage->PrepareExternalActivate(w);
+    });
+    TaskModel::SetBeforeLaunchExe([](const std::wstring& exe) {
+        if (g_app.freezer && !exe.empty())
+            g_app.freezer->ThawExe(exe);
+    });
     g_app.status = std::make_unique<SystemStatusReader>(g_app.host, WM_STATUS, WM_VOLUME);
     g_app.usb = std::make_unique<UsbVolumeMonitor>([host = g_app.host] { PostMessageW(host, WM_USB, 0, 0); });
     BindNoteAndWidgetCallbacks();
     g_app.preview = std::make_unique<WindowPreview>(instance);
     g_app.ime = std::make_unique<ImeBubble>(instance);
+    g_app.imeAssistant = std::make_unique<ImeAssistant>(instance, g_app.host, WM_ATRIUM_IME_CARET, WM_ATRIUM_IME_TRIGGER, [] {
+        if (g_app.imeWatcher)
+            g_app.imeWatcher->RequestRefresh();
+    });
+    g_app.imeAssistant->Initialize();
     ConfigureBar(*g_app.bar);
     g_app.displaysReady = true;
     WaitForShell();
@@ -553,6 +956,329 @@ void InitializeSubsystems(HINSTANCE instance, Settings& settings)
         if (g_app.updates)
             g_app.updates->SetAutoCheck(on);
     });
+    g_app.server->onQueryCliModels = [](bool force) {
+        return g_app.llmCli ? g_app.llmCli->ProbeAllModelsJson(force) : std::wstring(L"{\"op\":\"error\",\"message\":\"cli unavailable\"}");
+    };
+    g_app.server->onIslandRpc = [](const std::wstring& op, const winrt::Windows::Data::Json::JsonObject& req) -> std::wstring {
+        namespace j = winrt::Windows::Data::Json;
+        auto mkJson = [](const std::wstring& status, const std::wstring& msg) {
+            j::JsonObject r;
+            r.SetNamedValue(L"op", j::JsonValue::CreateStringValue(status));
+            if (!msg.empty())
+                r.SetNamedValue(L"message", j::JsonValue::CreateStringValue(msg));
+            return std::wstring(r.Stringify());
+        };
+        auto parseAccount = [&req] {
+            MailAccountInput in;
+            in.id = std::wstring(req.GetNamedString(L"id", L""));
+            in.provider = std::wstring(req.GetNamedString(L"provider", L"qq"));
+            in.email = std::wstring(req.GetNamedString(L"email", L""));
+            in.password = std::wstring(req.GetNamedString(L"password", L""));
+            in.imapHost = std::wstring(req.GetNamedString(L"imapHost", L""));
+            in.imapPort = req.HasKey(L"imapPort") ? int(req.GetNamedNumber(L"imapPort", 993)) : 993;
+            in.smtpHost = std::wstring(req.GetNamedString(L"smtpHost", L""));
+            in.smtpPort = req.HasKey(L"smtpPort") ? int(req.GetNamedNumber(L"smtpPort", 465)) : 465;
+            in.useProxy = req.HasKey(L"useProxy") && req.GetNamedBoolean(L"useProxy");
+            return in;
+        };
+        if (op == L"agent-status") {
+            return g_app.agentMonitor ? g_app.agentMonitor->StatusJson() : mkJson(L"error", L"agent monitor unavailable");
+        }
+        if (op == L"agent-hooks") {
+            if (!g_app.agentMonitor)
+                return mkJson(L"error", L"agent monitor unavailable");
+            const bool install = req.HasKey(L"install") && req.GetNamedBoolean(L"install");
+            std::wstring msg;
+            const bool ok = g_app.agentMonitor->SetClaudeHooks(install, msg);
+            j::JsonObject r;
+            r.SetNamedValue(L"op", j::JsonValue::CreateStringValue(ok ? L"ok" : L"error"));
+            r.SetNamedValue(L"message", j::JsonValue::CreateStringValue(msg));
+            r.SetNamedValue(L"claudeHooks", j::JsonValue::CreateBooleanValue(g_app.agentMonitor->IsClaudeHooksInstalled()));
+            return std::wstring(r.Stringify());
+        }
+        if (op == L"cw-get-config") {
+            return g_app.windowEnhance ? g_app.windowEnhance->ConfigJsonWithMonitors() : mkJson(L"error", L"window enhance unavailable");
+        }
+        if (op == L"cw-save-config") {
+            if (!g_app.windowEnhance)
+                return mkJson(L"error", L"window enhance unavailable");
+            std::wstring err;
+            const std::wstring cfgJson = req.HasKey(L"config") && req.GetNamedValue(L"config").ValueType() == j::JsonValueType::Object
+                ? std::wstring(req.GetNamedObject(L"config").Stringify())
+                : std::wstring(req.GetNamedString(L"configJson", L""));
+            if (!g_app.windowEnhance->SaveConfigJson(cfgJson, err))
+                return mkJson(L"error", err);
+            return g_app.windowEnhance->ConfigJsonWithMonitors();
+        }
+        if (op == L"cw-layout-capture") {
+            if (!g_app.windowEnhance)
+                return mkJson(L"error", L"window enhance unavailable");
+            return g_app.windowEnhance->CaptureLayoutJson(std::wstring(req.GetNamedString(L"name", L"")),
+                                                        std::wstring(req.GetNamedString(L"hotkey", L"")));
+        }
+        if (op == L"cw-layout-restore") {
+            if (!g_app.windowEnhance)
+                return mkJson(L"error", L"window enhance unavailable");
+            std::wstring err;
+            if (!g_app.windowEnhance->RestoreLayoutById(std::wstring(req.GetNamedString(L"id", L"")), err))
+                return mkJson(L"error", err);
+            return mkJson(L"ok", L"");
+        }
+        if (op == L"cw-layout-delete") {
+            if (!g_app.windowEnhance)
+                return mkJson(L"error", L"window enhance unavailable");
+            g_app.windowEnhance->DeleteLayoutById(std::wstring(req.GetNamedString(L"id", L"")));
+            return g_app.windowEnhance->ConfigJsonWithMonitors();
+        }
+        if (op == L"cw-edge-restore-all") {
+            if (g_app.windowEnhance)
+                g_app.windowEnhance->RestoreAllEdgeHidden();
+            return mkJson(L"ok", L"");
+        }
+        if (op == L"cw-unpin-all") {
+            if (g_app.windowEnhance)
+                g_app.windowEnhance->UnpinAllWindows();
+            return mkJson(L"ok", L"");
+        }
+        if (op == L"memclean-status") {
+            if (!g_app.memClean)
+                return mkJson(L"error", L"memory cleaner unavailable");
+            return g_app.memClean->StatusJson();
+        }
+        if (op == L"memclean-open") {
+            PostMessageW(g_app.host, WM_ATRIUM_OPEN_MEMCLEAN, 0, 0);
+            return mkJson(L"ok", L"");
+        }
+        if (op == L"memclean-run") {
+            const bool deep = req.GetNamedString(L"mode", L"smart") == L"deep";
+            PostMessageW(g_app.host, WM_ATRIUM_MEMCLEAN_RUN, deep ? 1 : 0, 0);
+            return mkJson(L"ok", L"");
+        }
+        if (op == L"ime-get-config") {
+            return g_app.imeAssistant ? g_app.imeAssistant->GetConfigJson() : mkJson(L"error", L"ime assistant unavailable");
+        }
+        if (op == L"ime-status") {
+            return g_app.imeAssistant ? g_app.imeAssistant->StatusJson() : mkJson(L"error", L"ime assistant unavailable");
+        }
+        if (op == L"ime-list-assets") {
+            return g_app.imeAssistant ? g_app.imeAssistant->AssetsJson() : mkJson(L"error", L"ime assistant unavailable");
+        }
+        if (op == L"ime-open-assets-dir") {
+            if (!g_app.imeAssistant)
+                return mkJson(L"error", L"ime assistant unavailable");
+            return g_app.imeAssistant->OpenAssetsDir(std::wstring(req.GetNamedString(L"kind", L"cursors")));
+        }
+        if (op == L"ime-save-config") {
+            if (!g_app.imeAssistant)
+                return mkJson(L"error", L"ime assistant unavailable");
+            const std::wstring cfgJson = req.HasKey(L"config") && req.GetNamedValue(L"config").ValueType() == j::JsonValueType::Object
+                ? std::wstring(req.GetNamedObject(L"config").Stringify())
+                : std::wstring(req.GetNamedString(L"configJson", L""));
+            return g_app.imeAssistant->SaveConfigJson(cfgJson);
+        }
+        if (op == L"ime-toggle-picker") {
+            return g_app.imeAssistant ? g_app.imeAssistant->TogglePicker() : mkJson(L"error", L"ime assistant unavailable");
+        }
+        if (op == L"ime-toggle-debug") {
+            return g_app.imeAssistant ? g_app.imeAssistant->ToggleDebug() : mkJson(L"error", L"ime assistant unavailable");
+        }
+        if (op == L"ime-toggle-pause") {
+            return g_app.imeAssistant ? g_app.imeAssistant->TogglePause() : mkJson(L"error", L"ime assistant unavailable");
+        }
+        if (op == L"ime-revert-cursor") {
+            return g_app.imeAssistant ? g_app.imeAssistant->RevertCursors() : mkJson(L"error", L"ime assistant unavailable");
+        }
+        if (op == L"ime-test-state") {
+            return g_app.imeAssistant ? g_app.imeAssistant->TestState(std::wstring(req.GetNamedString(L"state", L"CN")))
+                                      : mkJson(L"error", L"ime assistant unavailable");
+        }
+        if (op == L"ime-reset-defaults") {
+            return g_app.imeAssistant ? g_app.imeAssistant->ResetDefaults() : mkJson(L"error", L"ime assistant unavailable");
+        }
+        if (op == L"ai-summary") {
+            return g_app.aiUsage
+                ? g_app.aiUsage->SummaryJson(std::wstring(req.GetNamedString(L"period", L"today")),
+                                              std::wstring(req.GetNamedString(L"app", L"all")))
+                : mkJson(L"error", L"ai usage unavailable");
+        }
+        if (op == L"ai-logs") {
+            return g_app.aiUsage
+                ? g_app.aiUsage->LogsJson(
+                      req.HasKey(L"page") ? int(req.GetNamedNumber(L"page", 1)) : 1,
+                      req.HasKey(L"pageSize") ? int(req.GetNamedNumber(L"pageSize", 30)) : 30,
+                      std::wstring(req.GetNamedString(L"app", L"all")),
+                      std::wstring(req.GetNamedString(L"search", L"")),
+                      std::wstring(req.GetNamedString(L"period", L"all")))
+                : mkJson(L"error", L"ai usage unavailable");
+        }
+        if (op == L"ai-sync-now") {
+            return g_app.aiUsage
+                ? g_app.aiUsage->SyncNowJson(std::wstring(req.GetNamedString(L"period", L"today")),
+                                              std::wstring(req.GetNamedString(L"app", L"all")))
+                : mkJson(L"error", L"ai usage unavailable");
+        }
+        if (op == L"ai-quota-refresh") {
+            return g_app.aiUsage
+                ? g_app.aiUsage->RefreshQuotaJson(std::wstring(req.GetNamedString(L"target", L"all_safe")))
+                : mkJson(L"error", L"ai usage unavailable");
+        }
+        if (op == L"ai-switch-provider") {
+            return g_app.aiUsage
+                ? g_app.aiUsage->SwitchClaudeProviderJson(std::wstring(req.GetNamedString(L"id", L"")))
+                : mkJson(L"error", L"ai usage unavailable");
+        }
+        if (op == L"ai-save-settings") {
+            const int agyKa = req.HasKey(L"agyKeepaliveEnabled")
+                                  ? (req.GetNamedBoolean(L"agyKeepaliveEnabled", false) ? 1 : 0)
+                                  : -1;
+            const int cursorEst = req.HasKey(L"cursorEstEnabled")
+                                      ? (req.GetNamedBoolean(L"cursorEstEnabled", true) ? 1 : 0)
+                                      : -1;
+            const std::wstring cursorCache = req.HasKey(L"cursorEstCachePct")
+                                                 ? std::wstring(req.GetNamedString(L"cursorEstCachePct", L""))
+                                                 : L"__UNCHANGED__";
+            return g_app.aiUsage
+                ? g_app.aiUsage->SaveSettingsJson(
+                      std::wstring(req.GetNamedString(L"currency", L"CNY")),
+                      req.HasKey(L"exchangeRate") ? req.GetNamedNumber(L"exchangeRate", 7.0) : 7.0,
+                      std::wstring(req.GetNamedString(L"quotaDisplay", L"left")),
+                      agyKa,
+                      cursorEst,
+                      cursorCache)
+                : mkJson(L"error", L"ai usage unavailable");
+        }
+        if (op == L"ai-save-provider-balance") {
+            return g_app.aiUsage
+                ? g_app.aiUsage->SaveProviderBalanceJson(
+                      std::wstring(req.GetNamedString(L"id", L"")),
+                      std::wstring(req.GetNamedString(L"appType", L"claude")),
+                      std::wstring(req.GetNamedString(L"template", L"none")),
+                      std::wstring(req.GetNamedString(L"url", L"")),
+                      std::wstring(req.GetNamedString(L"jsonPath", L"")),
+                      std::wstring(req.GetNamedString(L"currency", L"USD")),
+                      req.HasKey(L"divisor") ? req.GetNamedNumber(L"divisor", 1.0) : 1.0)
+                : mkJson(L"error", L"ai usage unavailable");
+        }
+        if (op == L"ai-import-ccswitch") {
+            return g_app.aiUsage ? g_app.aiUsage->ImportCcSwitchJson() : mkJson(L"error", L"ai usage unavailable");
+        }
+        if (op == L"ai-import-cursor-csv") {
+            return g_app.aiUsage
+                ? g_app.aiUsage->ImportCursorCsvJson(
+                      std::wstring(req.GetNamedString(L"filePath", L"")),
+                      req.HasKey(L"deleteAfter") ? req.GetNamedBoolean(L"deleteAfter", true) : true)
+                : mkJson(L"error", L"ai usage unavailable");
+        }
+        if (op == L"ai-import-cursor-csv-text") {
+            return g_app.aiUsage
+                ? g_app.aiUsage->ImportCursorCsvTextJson(std::wstring(req.GetNamedString(L"csv", L"")))
+                : mkJson(L"error", L"ai usage unavailable");
+        }
+        if (op == L"ai-sync-pricing") {
+            return g_app.aiUsage ? g_app.aiUsage->SyncPricingJson(true) : mkJson(L"error", L"ai usage unavailable");
+        }
+        if (op == L"quick-drop-status") {
+            return g_app.quickDrop ? g_app.quickDrop->StatusJson() : mkJson(L"error", L"quick drop unavailable");
+        }
+        if (op == L"quick-drop-peers") {
+            return g_app.quickDrop ? g_app.quickDrop->PeersJson() : mkJson(L"error", L"quick drop unavailable");
+        }
+        if (op == L"quick-drop-announce") {
+            return g_app.quickDrop ? g_app.quickDrop->AnnounceJson() : mkJson(L"error", L"quick drop unavailable");
+        }
+        if (op == L"quick-drop-probe") {
+            return g_app.quickDrop ? g_app.quickDrop->ProbeJson(std::wstring(req.GetNamedString(L"host", L"")))
+                                   : mkJson(L"error", L"quick drop unavailable");
+        }
+        if (op == L"quick-drop-transfers") {
+            return g_app.quickDrop ? g_app.quickDrop->TransfersJson() : mkJson(L"error", L"quick drop unavailable");
+        }
+        if (op == L"quick-drop-cancel") {
+            return g_app.quickDrop ? g_app.quickDrop->CancelSendJson(std::wstring(req.GetNamedString(L"id", L"")))
+                                   : mkJson(L"error", L"quick drop unavailable");
+        }
+        if (op == L"quick-drop-send") {
+            if (!g_app.quickDrop)
+                return mkJson(L"error", L"quick drop unavailable");
+            std::vector<std::wstring> paths;
+            if (req.HasKey(L"paths") && req.GetNamedValue(L"paths").ValueType() == winrt::Windows::Data::Json::JsonValueType::Array)
+                for (const auto& item : req.GetNamedArray(L"paths"))
+                    if (item.ValueType() == winrt::Windows::Data::Json::JsonValueType::String)
+                        paths.emplace_back(item.GetString());
+            return g_app.quickDrop->SendJson(std::wstring(req.GetNamedString(L"target", L"")), paths);
+        }
+        if (op == L"stage-freeze-list") {
+            return g_app.freezer ? g_app.freezer->StatusJson() : mkJson(L"error", L"process freezer unavailable");
+        }
+        if (op == L"stage-freeze-thaw") {
+            if (!g_app.freezer)
+                return mkJson(L"error", L"process freezer unavailable");
+            const DWORD pid = req.HasKey(L"pid") ? static_cast<DWORD>(req.GetNamedNumber(L"pid", 0)) : 0;
+            g_app.freezer->ThawPid(pid);
+            return g_app.freezer->StatusJson();
+        }
+        if (op == L"stage-freeze-thaw-all") {
+            if (!g_app.freezer)
+                return mkJson(L"error", L"process freezer unavailable");
+            g_app.freezer->ResumeAll();
+            return g_app.freezer->StatusJson();
+        }
+        if (op == L"stage-freeze-toggle-breath") {
+            if (!g_app.freezer)
+                return mkJson(L"error", L"process freezer unavailable");
+            const DWORD pid = req.HasKey(L"pid") ? static_cast<DWORD>(req.GetNamedNumber(L"pid", 0)) : 0;
+            const bool autoBreath = req.HasKey(L"autoBreath") && req.GetNamedBoolean(L"autoBreath");
+            g_app.freezer->SetAutoBreathByPid(pid, autoBreath);
+            return g_app.freezer->StatusJson();
+        }
+        if (op == L"wallpaper-exec") {
+            std::wstring err;
+            const std::wstring action(req.GetNamedString(L"action", L""));
+            const std::wstring path(req.GetNamedString(L"path", L""));
+            const std::wstring values =
+                req.HasKey(L"values") && req.GetNamedValue(L"values").ValueType() == j::JsonValueType::Object
+                    ? std::wstring(req.GetNamedObject(L"values").Stringify())
+                    : std::wstring(req.GetNamedString(L"values", L"{}"));
+            const bool muted = req.GetNamedBoolean(L"muted", false);
+            const bool spectrum = req.GetNamedBoolean(L"spectrum", false);
+            const std::wstring musicFile(req.GetNamedString(L"musicFile", L""));
+            const bool ok = atrium::wallpaper::ExecuteFromSettings(action, path, values, muted, spectrum, err, musicFile);
+            return mkJson(ok ? L"ok" : L"error", ok ? L"" : err);
+        }
+        if (op == L"wallpaper-music-cmd") {
+            std::wstring err;
+            const std::wstring cmdJson =
+                req.HasKey(L"cmd") && req.GetNamedValue(L"cmd").ValueType() == j::JsonValueType::Object
+                    ? std::wstring(req.GetNamedObject(L"cmd").Stringify())
+                    : std::wstring(req.GetNamedString(L"cmd", L""));
+            const bool ok = atrium::wallpaper::ExecuteMusicCommand(cmdJson, err);
+            return mkJson(ok ? L"ok" : L"error", ok ? L"" : err);
+        }
+        if (!g_app.mail)
+            return mkJson(L"error", L"mail manager unavailable");
+        if (op == L"mail-list")
+            return g_app.mail->AccountsJson();
+        if (op == L"mail-sync") {
+            g_app.mail->SyncNow();
+            return g_app.mail->AccountsJson();
+        }
+        if (op == L"mail-delete") {
+            g_app.mail->DeleteAccount(std::wstring(req.GetNamedString(L"id", L"")));
+            return g_app.mail->AccountsJson();
+        }
+        if (op == L"mail-save") {
+            std::wstring err;
+            if (!g_app.mail->SaveAccount(parseAccount(), err))
+                return mkJson(L"error", err);
+            return g_app.mail->AccountsJson();
+        }
+        if (op == L"mail-test") {
+            std::wstring info, err;
+            const bool ok = g_app.mail->TestConnection(parseAccount(), info, err);
+            return mkJson(ok ? L"ok" : L"error", ok ? info : err);
+        }
+        return mkJson(L"error", L"unknown rpc");
+    };
     g_app.onRestartStandard = [] {
         if (!CanDeElevateToShell(CurrentPrivilegeMode()))
             return false;
@@ -561,7 +1287,7 @@ void InitializeSubsystems(HINSTANCE instance, Settings& settings)
             return false;
         LaunchRequest req;
         req.target = exe;
-        req.parameters = L"--replace" + DataDirectoryArgs();
+        req.parameters = L"--replace --no-elevate" + DataDirectoryArgs();
         req.kind = LaunchTargetKind::Executable;
         req.privilege = LaunchPrivilege::RequireMedium;
         req.show = SW_SHOWNORMAL;
@@ -608,6 +1334,26 @@ void HandleAgentDragOverMessage(WPARAM w)
     bool allow = false;
     std::wstring key;
     const bool ran = g_app.desktopAgent && g_app.desktopAgent->RunIfActiveEpoch(epoch, [&] {
+        if (g_app.island) {
+            const RECT ir = g_app.island->DropRect();
+            if (g_app.displaySettings.islandFileShelfEnabled && !IsRectEmpty(&ir) && PtInRect(&ir, pt)) {
+                allow = true;
+                key = kIslandDropKey;
+                g_app.island->OnOleDragHover(true);
+                if (g_app.extras)
+                    g_app.extras->ApplyStackFileDragLeave();
+                ForBars([](Bar& bar) { bar.ApplyRemoteFileDragLeave(); });
+                return;
+            }
+            g_app.island->OnOleDragHover(false);
+        }
+        if (g_app.extras && g_app.extras->StackDropContains(pt)) {
+            allow = g_app.extras->ApplyStackFileDragOver(pt, key);
+            ForBars([](Bar& bar) { bar.ApplyRemoteFileDragLeave(); });
+            return;
+        }
+        if (g_app.extras)
+            g_app.extras->ApplyStackFileDragLeave();
         Bar* hitBar = nullptr;
         ForBars([&](Bar& bar) {
             const RECT r = bar.DropBarRect();
@@ -621,8 +1367,11 @@ void HandleAgentDragOverMessage(WPARAM w)
                 bar.ApplyRemoteFileDragLeave();
         });
     });
-    if (!ran)
+    if (!ran) {
         allow = false, key.clear();
+        if (g_app.island)
+            g_app.island->OnOleDragHover(false);
+    }
     std::lock_guard g(g_app.remoteDragOver.mutex);
     if (seq == g_app.remoteDragOver.seq) {
         g_app.remoteDragOver.allow = allow;
@@ -636,11 +1385,22 @@ void HandleAgentDragLeaveMessage(WPARAM w)
     if (g_app.desktopAgentStopping.load() || !g_app.bar)
         return;
     if (w == 0) {
+        if (g_app.island)
+            g_app.island->OnOleDragHover(false);
+        if (g_app.extras)
+            g_app.extras->ApplyStackFileDragLeave();
         ForBars([](Bar& bar) { bar.ApplyRemoteFileDragLeave(); });
         return;
     }
-    if (g_app.desktopAgent)
-        g_app.desktopAgent->RunIfActiveEpoch(static_cast<uint64_t>(w), [] { ForBars([](Bar& bar) { bar.ApplyRemoteFileDragLeave(); }); });
+    if (g_app.desktopAgent) {
+        g_app.desktopAgent->RunIfActiveEpoch(static_cast<uint64_t>(w), [] {
+            if (g_app.island)
+                g_app.island->OnOleDragHover(false);
+            if (g_app.extras)
+                g_app.extras->ApplyStackFileDragLeave();
+            ForBars([](Bar& bar) { bar.ApplyRemoteFileDragLeave(); });
+        });
+    }
 }
 
 void HandleAgentDropFilesMessage(LPARAM l)
@@ -649,6 +1409,18 @@ void HandleAgentDropFilesMessage(LPARAM l)
     if (!payload || g_app.desktopAgentStopping.load() || !g_app.bar || !g_app.desktopAgent)
         return;
     g_app.desktopAgent->RunIfActiveEpoch(payload->epoch, [&] {
+        if (payload->key == kIslandDropKey) {
+            if (g_app.island) {
+                g_app.island->OnOleDragHover(false);
+                g_app.island->OnOleDropPaths(payload->paths);
+            }
+            return;
+        }
+        if (payload->key.starts_with(kStackFolderDropPrefix)) {
+            if (g_app.extras)
+                g_app.extras->ApplyStackDropFiles(payload->key, payload->paths);
+            return;
+        }
         Bar* target = nullptr;
         POINT cursor{};
         if (GetCursorPos(&cursor)) {
@@ -666,6 +1438,7 @@ void HandleAgentDropFilesMessage(LPARAM l)
 
 void ShutdownApp(HANDLE mutex, std::thread& startupThread)
 {
+    wallpaper::StopForExit();
     g_app.desktopAgentStopping.store(true);
     g_app.displaysReady = false;
     if (g_app.tray)
@@ -677,6 +1450,8 @@ void ShutdownApp(HANDLE mutex, std::thread& startupThread)
     ClearAgentPid();
     if (g_app.chrome)
         g_app.chrome->RestoreForExit();
+    if (g_app.freezer)
+        g_app.freezer->Shutdown();
     g_app.stage->RestoreAll();
     g_app.stage->SignalSnapshotStop();
     if (g_app.genie) {
@@ -684,6 +1459,54 @@ void ShutdownApp(HANDLE mutex, std::thread& startupThread)
         g_app.genie->SignalSnapshotStop();
     }
     g_app.winKey.reset(), g_app.imeWatcher.reset(), g_app.status.reset();
+    if (g_app.imeAssistant)
+        g_app.imeAssistant->Shutdown();
+    if (g_app.host) {
+        if (g_app.stageFreezeHotkeyRegistered) {
+            UnregisterHotKey(g_app.host, kHotkeyStageFreeze);
+            g_app.stageFreezeHotkeyRegistered = false;
+        }
+        KillTimer(g_app.host, kProductivityTimer);
+        KillTimer(g_app.host, kWallpaperBgmTimer);
+        RemoveClipboardFormatListener(g_app.host);
+    }
+    if (g_app.island)
+        g_app.island->Shutdown();
+    if (g_app.workspace)
+        g_app.workspace->Shutdown();
+    if (g_app.screenshot)
+        g_app.screenshot->Shutdown();
+    if (g_app.windowEnhance)
+        g_app.windowEnhance->Shutdown();
+    if (g_app.pins)
+        g_app.pins->Shutdown();
+    ShutdownOcrWorker();
+    if (g_app.productivity)
+        g_app.productivity->Shutdown();
+    if (g_app.mailCompose)
+        g_app.mailCompose->Shutdown();
+    if (g_app.clipboardPopup)
+        g_app.clipboardPopup->Shutdown();
+    if (g_app.translate)
+        g_app.translate->Shutdown();
+    if (g_app.llmCli)
+        g_app.llmCli->Shutdown();
+    if (g_app.agentMonitor)
+        g_app.agentMonitor->Shutdown();
+    if (g_app.mail)
+        g_app.mail->Shutdown();
+    if (g_app.clipboard)
+        g_app.clipboard->Shutdown();
+    if (g_app.shelf)
+        g_app.shelf->Shutdown();
+    if (g_app.stats)
+        g_app.stats->Shutdown();
+    if (g_app.memClean)
+        g_app.memClean->Shutdown();
+    if (g_app.aiUsage)
+        g_app.aiUsage->Shutdown();
+    if (g_app.quickDrop)
+        g_app.quickDrop->Shutdown();
     g_app.preview->Close();
     std::vector<Bar*> stopBars;
     ForBars([&](Bar& bar) { stopBars.push_back(&bar); });
@@ -699,8 +1522,18 @@ void ShutdownApp(HANDLE mutex, std::thread& startupThread)
     g_app.wechat.reset(), g_app.feishu.reset(), g_app.usb.reset();
     g_app.notes.reset(), g_app.widgets.reset(), g_app.calendar.reset(), g_app.control.reset();
     g_app.trayPanel.reset(), g_app.tray.reset(), g_app.start.reset();
-    g_app.menuBar.reset(), g_app.menu.reset(), g_app.preview.reset();
+    g_app.island.reset(), g_app.workspace.reset(), g_app.screenshot.reset(), g_app.pins.reset(), g_app.productivity.reset();
+    g_app.memClean.reset();
+    g_app.aiUsage.reset();
+    g_app.quickDrop.reset();
+    g_app.imeAssistant.reset();
+    g_app.mailCompose.reset(), g_app.mail.reset(), g_app.agentMonitor.reset();
+    g_app.shelf.reset(), g_app.clipboardPopup.reset(), g_app.clipboard.reset();
+    g_app.translate.reset(), g_app.llmCli.reset();
+    g_app.menuBar.reset(), g_app.stats.reset(), g_app.menu.reset(), g_app.preview.reset();
     TaskModel::SetWindowSteps({}, {});
+    TaskModel::SetBeforeActivateWindow({});
+    TaskModel::SetBeforeLaunchExe({});
     if (g_app.genie)
         g_app.genie->SetEnabled(false);
     const ULONGLONG snapshotDeadline = GetTickCount64() + 400;

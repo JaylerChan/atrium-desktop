@@ -62,6 +62,7 @@ public:
     }
 
     std::function<void()> onSystemTray; // the fallback button
+    std::function<void(const TrayIcon&)> onBeforeActivate;
 
 private:
     enum class SessionMode { None, Menu, Hover };

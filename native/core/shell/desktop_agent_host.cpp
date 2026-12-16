@@ -383,27 +383,35 @@ struct AgentDropTarget : winrt::implements<AgentDropTarget, IDropTarget> {
         inDrag = false;
         lastKey.clear();
     }
-    void EvalEffect(POINTL pt, DWORD* effect)
+    void EvalEffect(POINTL pt, DWORD allowed, DWORD* effect)
     {
         const AgentDragOverResult res = (hasFiles && app) ? app->QueryDragOver(POINT{pt.x, pt.y}) : AgentDragOverResult{};
         lastKey = res.key;
-        *effect = (hasFiles && res.allow && !res.key.empty()) ? DROPEFFECT_COPY : DROPEFFECT_NONE;
+        if (hasFiles && res.allow && !res.key.empty()) {
+            if (res.key.starts_with(L"#stack-folder:"))
+                *effect = (allowed & DROPEFFECT_MOVE) ? DROPEFFECT_MOVE : DROPEFFECT_COPY;
+            else
+                *effect = DROPEFFECT_COPY;
+        } else {
+            *effect = DROPEFFECT_NONE;
+        }
     }
     HRESULT __stdcall DragEnter(IDataObject* data, DWORD, POINTL pt, DWORD* effect) override
     {
         if (!effect)
             return E_INVALIDARG;
+        const DWORD allowed = *effect;
         FORMATETC fe{CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
         hasFiles = data && data->QueryGetData(&fe) == S_OK;
         inDrag = true;
-        EvalEffect(pt, effect);
+        EvalEffect(pt, allowed, effect);
         return S_OK;
     }
     HRESULT __stdcall DragOver(DWORD, POINTL pt, DWORD* effect) override
     {
         if (!effect)
             return E_INVALIDARG;
-        EvalEffect(pt, effect);
+        EvalEffect(pt, *effect, effect);
         return S_OK;
     }
     HRESULT __stdcall DragLeave() override
@@ -449,7 +457,12 @@ struct AgentDropTarget : winrt::implements<AgentDropTarget, IDropTarget> {
         ReleaseStgMedium(&sm);
         if (paths.empty())
             return reject();
-        *effect = app->NotifyDropFiles(barId, res.key, paths) ? DROPEFFECT_COPY : DROPEFFECT_NONE;
+        if (res.key.starts_with(L"#stack-folder:")) {
+            app->NotifyDropFiles(barId, res.key, paths);
+            *effect = DROPEFFECT_NONE;
+        } else {
+            *effect = app->NotifyDropFiles(barId, res.key, paths) ? DROPEFFECT_COPY : DROPEFFECT_NONE;
+        }
         return S_OK;
     }
 };
@@ -966,10 +979,20 @@ bool DesktopAgentHostApp::SyncDropBars(const std::vector<AgentBarRect>& bars)
     });
     if (hostHwnd_ && overlays_.empty() == dropTimerActive_) {
         dropTimerActive_ = !overlays_.empty();
-        if (dropTimerActive_)
+        if (dropTimerActive_) {
+            const bool downNow = (GetAsyncKeyState(VK_LBUTTON) < 0) || (GetAsyncKeyState(VK_RBUTTON) < 0);
+            prevButtonDown_ = downNow;
+            buttonPressedInsideOverlay_ = false;
             SetTimer(hostHwnd_, kDropPollTimerId, kDropPollMs, nullptr);
-        else
+            if (downNow)
+                OnDropPollTimer();
+        } else {
             KillTimer(hostHwnd_, kDropPollTimerId);
+            prevButtonDown_ = false;
+            buttonPressedInsideOverlay_ = false;
+        }
+    } else if (dropTimerActive_ && ((GetAsyncKeyState(VK_LBUTTON) < 0) || (GetAsyncKeyState(VK_RBUTTON) < 0))) {
+        OnDropPollTimer();
     }
     return allOk;
 }

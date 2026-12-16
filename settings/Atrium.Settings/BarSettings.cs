@@ -87,6 +87,7 @@ internal sealed partial class BarSettings
     public string StatusStyle { get; set; } = "ring"; // ring | icons (network, volume, battery as on the Windows taskbar)
     public bool MenuBar { get; set; }                        // the menu bar at the top of the main display
     public string MenuBarStyle { get; set; } = "light";      // light | dark | transparent | system (Windows' light or dark)
+    public int MenuBarFontSize { get; set; } = 13;           // DIP (10..28); bar height and icons scale proportionally from 13
     // The menu bar's entries on its right, in this order; kMenuBarItems in native/core/settings.h.
     public static readonly string[] MenuBarItemIds =
         ["atrium", "settings", "files", "ime", "weather", "bluetooth", "battery", "network", "control", "clock"];
@@ -116,6 +117,7 @@ internal sealed partial class BarSettings
     public bool NotifyFullscreen { get; set; }         // popups also over full-screen apps (never games)
     public bool ImeStatus { get; set; } = true;        // the status icon shows the foreground window's input language
     public bool ImeBubble { get; set; } = true;        // with ImeStatus: a bubble from the bottom announces a change while the bar is hidden
+    public bool ImeAssistantEnabled { get; set; } = true; // extended IME assistant (cursor themes, symbols, overlay, border, rules)
     public bool NotifyListener { get; set; } = true;   // Windows notifications as Atrium cards
     public bool NotifyFeishu { get; set; } = true;     // Feishu messages as Atrium cards (its own popup, read only)
     public bool NotifyWeChat { get; set; } = true;     // WeChat messages as Atrium cards (its chat list, read only)
@@ -142,6 +144,13 @@ internal sealed partial class BarSettings
     public bool StageCloseButton { get; set; } = true; // a card in the strip shows a close button under the pointer
     public bool StageScrollWrap { get; set; } = true;  // scrolling the strip wraps past the last card back to the first
     public bool StageNotFullscreen { get; set; } = true; // the flight layer a pixel short of the screen: not taken for a full-screen app
+    public bool StageManualShelve { get; set; } = true;  // manual shelve & multi-window coexistence; false = classic auto-switch
+    public bool StageEdgeShelve { get; set; } = true;    // drag to screen edge 3-segment shelve & freeze
+    public bool StageGenieEffect { get; set; } = true;   // horizontal Genie suction effect when shelving/unshelving windows
+    public int StageFreezeBreathIntervalSec { get; set; } = 30;
+    public int StageFreezeBreathWakeMs { get; set; } = 250;
+    public bool StageFreezeTrimMemory { get; set; }
+    public string StageFreezeHotkey { get; set; } = "Ctrl+Alt+F";
     // Apps Stage Manager leaves alone; the default is the Windows Snipping Tool, whose overlay
     // and control bar must stay on screen while recording. Other tools can be added.
     // Keep in step with DefaultStageExcluded() in native/core/stage_excluded.h.
@@ -165,7 +174,112 @@ internal sealed partial class BarSettings
     public bool WinNumbers { get; set; }               // Win + 1..9, 0 open the bar's apps
     public bool StartOnLogin { get; set; } = true;
     public string StartupMode { get; set; } = "run";   // run | task
+    public bool StartupElevated { get; set; }
+    public bool AlwaysRunAsAdmin { get; set; } = true;
     public bool AutoUpdate { get; set; } = true;
+    public bool StatsOverlay { get; set; }
+    public string StatsPlacement { get; set; } = "floating"; // floating | menubar
+    public bool StatsClickThrough { get; set; } = true;
+    public string StatsGlassMode { get; set; } = "crystal"; // liquid | crystal | frosted
+    public string StatsTheme { get; set; } = "auto";        // auto | dark | light
+    public int StatsScale { get; set; } = 150;              // 100 | 150 | 200 | 250
+    public int StatsRefreshMs { get; set; } = 1000;         // 500 | 1000 | 2000
+    public bool StatsShowVram { get; set; } = true;
+    public bool StatsHotkeys { get; set; } = true;
+    public bool StatsCustomPos { get; set; }
+    public int StatsPosX { get; set; }
+    public int StatsPosY { get; set; }
+    public bool NotifyCardsEnabled { get; set; } = true;
+    public bool IslandEnabled { get; set; } = true;
+    public bool IslandEmbedMenuBar { get; set; } = true;
+    public bool IslandHoverExpand { get; set; } = true;
+    public bool IslandGenieEffect { get; set; } = true;
+    public int IslandFontSize { get; set; } = 13;
+    public static int NormalizeIslandFontSize(int size) => Math.Clamp(size, 11, 20);
+    public int IslandPreviewSeconds { get; set; } = 5;
+    public bool IslandTranslateEnabled { get; set; } = true;
+    public string IslandTranslateCli { get; set; } = "codebuddy"; // codebuddy | claude | codex | agy | grok
+    public string IslandTranslateModel { get; set; } = "(default)";
+    public string IslandTranslateEffort { get; set; } = "low"; // low | medium | high | xhigh | max
+    public bool IslandTranslatePrewarm { get; set; } = true;
+    public string IslandTranslateTarget { get; set; } = "auto"; // auto | zh-CN | en
+    public bool IslandClipboardEnabled { get; set; } = true;
+    public int IslandClipboardMax { get; set; } = 200;
+    public int IslandClipboardRetentionDays { get; set; } = 7; // 0 | 1 | 7 | 30
+    public bool IslandFileShelfEnabled { get; set; } = true;
+    public int IslandFileShelfCleanDays { get; set; } // 0 | 1 | 7 | 30
+    public bool IslandAgentEnabled { get; set; } = true;
+    public bool IslandMailEnabled { get; set; }
+    public string IslandMailProxy { get; set; } = "";
+    public bool IslandScreenshotEnabled { get; set; } = true;
+    public string IslandOffWorkTime { get; set; } = "18:00";
+
+    // QuickDrop: LocalSend v2 device discovery and transfer on port 53317.
+    public bool QuickDropEnabled { get; set; } = true;
+    public string QuickDropAlias { get; set; } = "";
+    public bool QuickDropAutoAccept { get; set; }
+
+    // Window enhancement (migrated convenient_window_free features)
+    public bool CwEnabled { get; set; } = true;
+    public bool CwEdgeHideEnabled { get; set; } = true;
+    public bool CwEdgeHideLeft { get; set; } = true;
+    public bool CwEdgeHideRight { get; set; } = true;
+    public bool CwEdgeHideTop { get; set; } = true;
+    public bool CwEdgeHideBottom { get; set; }
+    public bool CwEdgeHideShowHint { get; set; } = true;
+    public int CwEdgeHideSpeedMs { get; set; } = 180;
+    public string CwEdgeHideHotkey { get; set; } = "Ctrl+Alt+H";
+    public string CwEdgeHideRestoreAllHotkey { get; set; } = "Ctrl+Alt+Shift+H";
+    public string CwEdgeHideExclusions { get; set; } = "explorer.exe;SearchHost.exe;ShellExperienceHost.exe";
+
+    public bool CwHotCornersEnabled { get; set; } = true;
+    public bool CwHotCornersShowHint { get; set; } = true;
+    public int CwHotCornersDelayMs { get; set; } = 150;
+    public int CwHotCornersSizePx { get; set; } = 18;
+    public string CwHotCornersToggleHotkey { get; set; } = "Ctrl+Alt+C";
+
+    public bool CwGesturesEnabled { get; set; } = true;
+    public string CwGesturesButton { get; set; } = "right"; // right | middle | x1 | x2
+    public bool CwGesturesShowTrail { get; set; } = true;
+    public string CwGesturesToggleHotkey { get; set; } = "Ctrl+Alt+G";
+    public string CwGesturesExclusions { get; set; } = "";
+
+    public bool CwLayoutsEnabled { get; set; } = true;
+    public string CwLayoutsSaveHotkey { get; set; } = "Ctrl+Alt+S";
+    public string CwLayoutsRestoreLastHotkey { get; set; } = "Ctrl+Alt+R";
+
+    public bool CwAltDragEnabled { get; set; } = true;
+    public string CwAltDragModifier { get; set; } = "alt"; // alt | ctrl_alt | shift_alt | ctrl_shift
+    public string CwAltDragExclusions { get; set; } = "";
+
+    public bool CwPinTopEnabled { get; set; } = true;
+    public bool CwPinTopShowBadge { get; set; } = true;
+    public string CwPinTopHotkey { get; set; } = "Ctrl+Alt+P";
+
+    public bool CwPinWheelOpacity { get; set; } = true;
+    public string CwScreenshotHotkey { get; set; } = "Alt+Shift+A";
+    public string CwQuickPinHotkey { get; set; } = "Alt+Shift+D";
+    public string CwQuickOcrHotkey { get; set; } = "Alt+Shift+O";
+    public string CwQuickTranslateHotkey { get; set; } = "Alt+Shift+T";
+    public bool CwQuickOcrAutoTranslate { get; set; }
+    public bool CwSnapZonesEnabled { get; set; } = true;
+    public bool CwSuppressSystemSnap { get; set; } = true;
+    public int CwSnapZonesGapPx { get; set; } = 8;
+    public string CwSnapZonesActiveLayoutId { get; set; } = "preset-3col";
+
+    // Native Memory Cleaner (MemCleanLite port)
+    public bool MemCleanEnabled { get; set; } = true;
+    public bool MemCleanAutoEnabled { get; set; } = true;
+    public int MemCleanThresholdPercent { get; set; } = 75;
+    public int MemCleanIntervalMinutes { get; set; } = 10;
+    public int MemCleanCooldownSeconds { get; set; } = 90;
+    public bool MemCleanPauseInGame { get; set; }
+    public bool MemCleanOnGameExit { get; set; } = true;
+    public bool MemCleanShowNotification { get; set; } = true;
+    public string MemCleanProtectedProcesses { get; set; } = "WeChat.exe, QQ.exe, Feishu.exe, DingTalk.exe, Explorer.exe";
+    public string MemCleanExtraGameProcesses { get; set; } = "";
+    public string MemCleanHotkey { get; set; } = "Ctrl+Alt+M";
+
     // Null = the key was absent (never saved); the core then imports the Windows pins.
     public List<PinnedApp>? Pins { get; set; }
 
@@ -215,7 +329,75 @@ internal sealed partial class BarSettings
     public static string NormalizeGenieSpeed(string? speed) =>
         speed is "fastest" or "fast" or "normal" or "slow" ? speed : "normal";
 
-    public void Clamp() => GenieSpeed = NormalizeGenieSpeed(GenieSpeed);
+    public static string NormalizeStatsPlacement(string? value) =>
+        string.Equals(value, "menubar", StringComparison.OrdinalIgnoreCase) ? "menubar" : "floating";
+
+    public static string NormalizeStatsGlassMode(string? mode) =>
+        mode is "liquid" or "frosted" ? mode : "crystal";
+
+    public static string NormalizeStatsTheme(string? theme) =>
+        theme is "dark" or "light" ? theme : "auto";
+
+    public static int NormalizeStatsScale(int scale) =>
+        scale is 100 or 150 or 200 or 250 ? scale : 150;
+
+    public static int NormalizeStatsRefreshMs(int ms) =>
+        ms is 500 or 1000 or 2000 ? ms : 1000;
+
+    public static int NormalizeMenuBarFontSize(int size) =>
+        Math.Clamp(size, 10, 28);
+
+    public static string NormalizeIslandTranslateCli(string? cli) =>
+        cli is "claude" or "codex" or "agy" or "grok" ? cli : "codebuddy";
+
+    public static string NormalizeIslandTranslateEffort(string? effort) =>
+        effort is "medium" or "high" or "xhigh" or "max" ? effort : "low";
+
+    public static string NormalizeIslandTranslateTarget(string? target) =>
+        target is "zh-CN" or "en" ? target : "auto";
+
+    public static int NormalizeIslandShelfDays(int days) =>
+        days is 1 or 7 or 30 ? days : 0;
+
+    public static string NormalizeOffWorkTime(string? value) =>
+        !string.IsNullOrEmpty(value) && value.Length == 5 && value[2] == ':' &&
+        int.TryParse(value.AsSpan(0, 2), out int h) && h is >= 0 and <= 23 &&
+        int.TryParse(value.AsSpan(3, 2), out int m) && m is >= 0 and <= 59
+            ? value : "18:00";
+
+    public void Clamp()
+    {
+        GenieSpeed = NormalizeGenieSpeed(GenieSpeed);
+        StatsPlacement = NormalizeStatsPlacement(StatsPlacement);
+        StatsGlassMode = NormalizeStatsGlassMode(StatsGlassMode);
+        StatsTheme = NormalizeStatsTheme(StatsTheme);
+        StatsScale = NormalizeStatsScale(StatsScale);
+        StatsRefreshMs = NormalizeStatsRefreshMs(StatsRefreshMs);
+        MenuBarFontSize = NormalizeMenuBarFontSize(MenuBarFontSize);
+        StatsPosX = Math.Clamp(StatsPosX, -32768, 32768);
+        StatsPosY = Math.Clamp(StatsPosY, -32768, 32768);
+        IslandPreviewSeconds = Math.Clamp(IslandPreviewSeconds, 2, 15);
+        IslandTranslateCli = NormalizeIslandTranslateCli(IslandTranslateCli);
+        IslandTranslateModel = string.IsNullOrWhiteSpace(IslandTranslateModel) ? "(default)" : IslandTranslateModel.Trim();
+        IslandTranslateEffort = NormalizeIslandTranslateEffort(IslandTranslateEffort);
+        IslandTranslateTarget = NormalizeIslandTranslateTarget(IslandTranslateTarget);
+        IslandClipboardMax = Math.Clamp(IslandClipboardMax, 20, 1000);
+        IslandClipboardRetentionDays = NormalizeIslandShelfDays(IslandClipboardRetentionDays);
+        IslandFileShelfCleanDays = NormalizeIslandShelfDays(IslandFileShelfCleanDays);
+        IslandMailProxy ??= "";
+        IslandOffWorkTime = NormalizeOffWorkTime(IslandOffWorkTime);
+        MemCleanThresholdPercent = Math.Clamp(MemCleanThresholdPercent, 50, 95);
+        MemCleanIntervalMinutes = MemCleanIntervalMinutes == 0 ? 0 : Math.Clamp(MemCleanIntervalMinutes, 5, 120);
+        MemCleanCooldownSeconds = Math.Clamp(MemCleanCooldownSeconds, 30, 600);
+        MemCleanProtectedProcesses ??= "";
+        MemCleanExtraGameProcesses ??= "";
+        MemCleanHotkey = (MemCleanHotkey ?? "").Trim();
+        StageFreezeBreathIntervalSec = Math.Clamp(StageFreezeBreathIntervalSec, 5, 300);
+        StageFreezeBreathWakeMs = Math.Clamp(StageFreezeBreathWakeMs, 50, 2000);
+        StageFreezeHotkey = (StageFreezeHotkey ?? "").Trim();
+        CwSnapZonesGapPx = Math.Clamp(CwSnapZonesGapPx, 0, 32);
+        CwSnapZonesActiveLayoutId = string.IsNullOrWhiteSpace(CwSnapZonesActiveLayoutId) ? "preset-3col" : CwSnapZonesActiveLayoutId.Trim();
+    }
 
     public bool SameAs(BarSettings o) =>
         SameMaterial(o) && Preset == o.Preset && CornerRadius == o.CornerRadius && Width == o.Width && Height == o.Height &&
@@ -239,11 +421,12 @@ internal sealed partial class BarSettings
         TextColor == o.TextColor && Language == o.Language && AutoHide == o.AutoHide &&
         BarDodge == o.BarDodge && BarReserve == o.BarReserve && BarFullscreenHide == o.BarFullscreenHide &&
         BarEdge == o.BarEdge && StatusStyle == o.StatusStyle && MenuBar == o.MenuBar && MenuBarStyle == o.MenuBarStyle &&
+        MenuBarFontSize == o.MenuBarFontSize &&
         MenuBarItems.SequenceEqual(o.MenuBarItems) && MenuBarApps.SequenceEqual(o.MenuBarApps) &&
         ControlModules.SequenceEqual(o.ControlModules) && NotifyTimeout == o.NotifyTimeout &&
         NotifyAlways == o.NotifyAlways &&
         NotifyHideBody == o.NotifyHideBody && NotifyFullscreen == o.NotifyFullscreen &&
-        ImeStatus == o.ImeStatus && ImeBubble == o.ImeBubble &&
+        ImeStatus == o.ImeStatus && ImeBubble == o.ImeBubble && ImeAssistantEnabled == o.ImeAssistantEnabled &&
         NotifyListener == o.NotifyListener && NotifyWeChat == o.NotifyWeChat &&
         WeChatBlockOfficial == o.WeChatBlockOfficial && WeChatReadDb == o.WeChatReadDb && NotifyFeishu == o.NotifyFeishu &&
         NotifyQQ == o.NotifyQQ && NotifyWeCom == o.NotifyWeCom && NotifyDingTalk == o.NotifyDingTalk &&
@@ -253,6 +436,10 @@ internal sealed partial class BarSettings
         StageAutoHide == o.StageAutoHide && StageMinimize == o.StageMinimize &&
         StageDragMerge == o.StageDragMerge && StageCloseButton == o.StageCloseButton &&
         StageScrollWrap == o.StageScrollWrap && StageNotFullscreen == o.StageNotFullscreen &&
+        StageManualShelve == o.StageManualShelve && StageEdgeShelve == o.StageEdgeShelve &&
+        StageGenieEffect == o.StageGenieEffect &&
+        StageFreezeBreathIntervalSec == o.StageFreezeBreathIntervalSec && StageFreezeBreathWakeMs == o.StageFreezeBreathWakeMs &&
+        StageFreezeTrimMemory == o.StageFreezeTrimMemory && StageFreezeHotkey == o.StageFreezeHotkey &&
         StageAvoid == o.StageAvoid &&
         StageExcluded.SequenceEqual(o.StageExcluded, StringComparer.OrdinalIgnoreCase) && WidgetMaterial == o.WidgetMaterial &&
         WidgetLocationMode == o.WidgetLocationMode && WidgetLocationCountry == o.WidgetLocationCountry &&
@@ -262,7 +449,56 @@ internal sealed partial class BarSettings
         WindowPeek == o.WindowPeek && HideBanners == o.HideBanners &&
         RemoteVisible == o.RemoteVisible &&
         WinKeyStart == o.WinKeyStart && WinNumbers == o.WinNumbers &&
-        StartOnLogin == o.StartOnLogin && StartupMode == o.StartupMode && AutoUpdate == o.AutoUpdate &&
+        StartOnLogin == o.StartOnLogin && StartupMode == o.StartupMode && StartupElevated == o.StartupElevated &&
+        AlwaysRunAsAdmin == o.AlwaysRunAsAdmin && AutoUpdate == o.AutoUpdate &&
+        StatsOverlay == o.StatsOverlay && StatsPlacement == o.StatsPlacement && StatsClickThrough == o.StatsClickThrough && StatsGlassMode == o.StatsGlassMode &&
+        StatsTheme == o.StatsTheme && StatsScale == o.StatsScale && StatsRefreshMs == o.StatsRefreshMs &&
+        StatsShowVram == o.StatsShowVram && StatsHotkeys == o.StatsHotkeys && StatsCustomPos == o.StatsCustomPos &&
+        StatsPosX == o.StatsPosX && StatsPosY == o.StatsPosY &&
+        NotifyCardsEnabled == o.NotifyCardsEnabled && IslandEnabled == o.IslandEnabled &&
+        IslandEmbedMenuBar == o.IslandEmbedMenuBar && IslandHoverExpand == o.IslandHoverExpand && IslandGenieEffect == o.IslandGenieEffect &&
+        IslandFontSize == o.IslandFontSize &&
+        IslandPreviewSeconds == o.IslandPreviewSeconds && IslandTranslateEnabled == o.IslandTranslateEnabled &&
+        IslandTranslateCli == o.IslandTranslateCli && IslandTranslateModel == o.IslandTranslateModel &&
+        IslandTranslateEffort == o.IslandTranslateEffort && IslandTranslatePrewarm == o.IslandTranslatePrewarm &&
+        IslandTranslateTarget == o.IslandTranslateTarget && IslandClipboardEnabled == o.IslandClipboardEnabled &&
+        IslandClipboardMax == o.IslandClipboardMax && IslandClipboardRetentionDays == o.IslandClipboardRetentionDays &&
+        IslandFileShelfEnabled == o.IslandFileShelfEnabled &&
+        IslandFileShelfCleanDays == o.IslandFileShelfCleanDays && IslandAgentEnabled == o.IslandAgentEnabled &&
+        IslandMailEnabled == o.IslandMailEnabled && IslandMailProxy == o.IslandMailProxy &&
+        IslandScreenshotEnabled == o.IslandScreenshotEnabled &&
+        IslandOffWorkTime == o.IslandOffWorkTime &&
+        QuickDropEnabled == o.QuickDropEnabled && QuickDropAlias == o.QuickDropAlias &&
+        QuickDropAutoAccept == o.QuickDropAutoAccept &&
+        CwEnabled == o.CwEnabled &&
+        CwEdgeHideEnabled == o.CwEdgeHideEnabled && CwEdgeHideLeft == o.CwEdgeHideLeft &&
+        CwEdgeHideRight == o.CwEdgeHideRight && CwEdgeHideTop == o.CwEdgeHideTop &&
+        CwEdgeHideBottom == o.CwEdgeHideBottom && CwEdgeHideShowHint == o.CwEdgeHideShowHint &&
+        CwEdgeHideSpeedMs == o.CwEdgeHideSpeedMs && CwEdgeHideHotkey == o.CwEdgeHideHotkey &&
+        CwEdgeHideRestoreAllHotkey == o.CwEdgeHideRestoreAllHotkey && CwEdgeHideExclusions == o.CwEdgeHideExclusions &&
+        CwHotCornersEnabled == o.CwHotCornersEnabled && CwHotCornersShowHint == o.CwHotCornersShowHint &&
+        CwHotCornersDelayMs == o.CwHotCornersDelayMs && CwHotCornersSizePx == o.CwHotCornersSizePx &&
+        CwHotCornersToggleHotkey == o.CwHotCornersToggleHotkey &&
+        CwGesturesEnabled == o.CwGesturesEnabled && CwGesturesButton == o.CwGesturesButton &&
+        CwGesturesShowTrail == o.CwGesturesShowTrail && CwGesturesToggleHotkey == o.CwGesturesToggleHotkey &&
+        CwGesturesExclusions == o.CwGesturesExclusions &&
+        CwLayoutsEnabled == o.CwLayoutsEnabled && CwLayoutsSaveHotkey == o.CwLayoutsSaveHotkey &&
+        CwLayoutsRestoreLastHotkey == o.CwLayoutsRestoreLastHotkey &&
+        CwAltDragEnabled == o.CwAltDragEnabled && CwAltDragModifier == o.CwAltDragModifier &&
+        CwAltDragExclusions == o.CwAltDragExclusions &&
+        CwPinTopEnabled == o.CwPinTopEnabled && CwPinTopShowBadge == o.CwPinTopShowBadge &&
+        CwPinTopHotkey == o.CwPinTopHotkey &&
+        CwPinWheelOpacity == o.CwPinWheelOpacity && CwScreenshotHotkey == o.CwScreenshotHotkey &&
+        CwQuickPinHotkey == o.CwQuickPinHotkey && CwQuickOcrHotkey == o.CwQuickOcrHotkey &&
+        CwQuickTranslateHotkey == o.CwQuickTranslateHotkey && CwQuickOcrAutoTranslate == o.CwQuickOcrAutoTranslate &&
+        CwSnapZonesEnabled == o.CwSnapZonesEnabled && CwSuppressSystemSnap == o.CwSuppressSystemSnap && CwSnapZonesGapPx == o.CwSnapZonesGapPx &&
+        CwSnapZonesActiveLayoutId == o.CwSnapZonesActiveLayoutId &&
+        MemCleanEnabled == o.MemCleanEnabled && MemCleanAutoEnabled == o.MemCleanAutoEnabled &&
+        MemCleanThresholdPercent == o.MemCleanThresholdPercent && MemCleanIntervalMinutes == o.MemCleanIntervalMinutes &&
+        MemCleanCooldownSeconds == o.MemCleanCooldownSeconds && MemCleanPauseInGame == o.MemCleanPauseInGame &&
+        MemCleanOnGameExit == o.MemCleanOnGameExit && MemCleanShowNotification == o.MemCleanShowNotification &&
+        MemCleanProtectedProcesses == o.MemCleanProtectedProcesses && MemCleanExtraGameProcesses == o.MemCleanExtraGameProcesses &&
+        MemCleanHotkey == o.MemCleanHotkey &&
         DockDisplayMode == o.DockDisplayMode && DockDisplayDelay == o.DockDisplayDelay && DockDisplay == o.DockDisplay && DesktopDisplay == o.DesktopDisplay &&
         TaskbarApps == o.TaskbarApps && TaskbarRightPrimaryOnly == o.TaskbarRightPrimaryOnly &&
         WindowsContextMenu == o.WindowsContextMenu && ClickWindowPicker == o.ClickWindowPicker && TaskbarAppVolume == o.TaskbarAppVolume &&
@@ -345,7 +581,9 @@ internal static class SettingsPersistence
     }
 
     private static bool StartupDiffers(BarSettings prev, BarSettings next) =>
-        prev.StartOnLogin != next.StartOnLogin || (next.StartOnLogin && prev.StartupMode != next.StartupMode);
+        prev.StartOnLogin != next.StartOnLogin ||
+        (next.StartOnLogin && (prev.StartupMode != next.StartupMode ||
+                               (next.StartupMode == "task" && prev.StartupElevated != next.StartupElevated)));
 
     public static bool WriteSettings(
         string path, BarSettings s, Func<string, object?[], string>? formatError = null, Func<string, bool>? backupCorrupt = null)

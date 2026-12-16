@@ -16,6 +16,8 @@ struct StartupState {
     bool hasRunValue = false;
     bool runReadOk = true;
     bool taskReadOk = true;
+    bool taskElevated = false;
+    bool taskHasDelay = true;
 };
 
 struct StartupPlan {
@@ -31,14 +33,15 @@ StartupMode ParseStartupMode(const std::wstring& mode);
 std::wstring LogonTaskProgram();
 bool RemoveLogonTask();
 // Updates Windows logon registration (HKCU Run or Task Scheduler logon task).
-bool UpdateLogonTask(bool startOnLogin, StartupMode mode);
-bool UpdateLogonTask(bool startOnLogin, const std::wstring& mode);
+bool UpdateLogonTask(bool startOnLogin, StartupMode mode, bool elevated = false, bool preserveHigherRunLevel = false);
+bool UpdateLogonTask(bool startOnLogin, const std::wstring& mode, bool elevated = false, bool preserveHigherRunLevel = false);
 // Compatibility wrapper (defaults to Run mode when mode is omitted).
-bool SetStartOnLogin(bool enabled, StartupMode mode = StartupMode::Run);
+bool SetStartOnLogin(bool enabled, StartupMode mode = StartupMode::Run, bool elevated = false);
 // The Run entry turned off in Task Manager's startup apps.
 bool StartupTurnedOff();
 bool IsStartupApprovedDisabled(const uint8_t* data, size_t size);
 bool ShouldSyncStartupOnLaunch(bool development, bool registeredNow, bool startOnLogin, bool startupTurnedOff);
-StartupPlan PlanStartupChange(const StartupState& state, bool enabled, StartupMode mode = StartupMode::Run);
+StartupPlan PlanStartupChange(const StartupState& state, bool enabled, StartupMode mode = StartupMode::Run, bool elevated = false,
+                              bool preserveHigherRunLevel = false);
 
 } // namespace atrium

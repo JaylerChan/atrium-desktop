@@ -72,7 +72,6 @@ public sealed partial class MainWindow
         var state = new TextBlock
         {
             Style = (Style)Application.Current.Resources["FootnoteStyle"],
-            TextTrimming = TextTrimming.CharacterEllipsis,
         };
         var words = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { title, state } };
         var badge = new FontIcon { FontSize = 13, VerticalAlignment = VerticalAlignment.Center };

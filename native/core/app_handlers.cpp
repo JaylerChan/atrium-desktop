@@ -1,7 +1,14 @@
 #include "app_handlers.h"
 
+#include <vector>
+
 #include "app_launch.h"
 #include "app_runtime.h"
+#include "wallpaper/control.h"
+#include <winrt/Windows.Data.Json.h>
+#include <winrt/base.h>
+#include "ui/memory_cleaner_panel.h"
+#include "ui/window_enhance.h"
 #include "bar.h"
 #include "desktop_helpers.h"
 #include "extras_host.h"
@@ -12,11 +19,17 @@
 #include "notice_actions.h"
 #include "posted.h"
 #include "settings_server.h"
+#include "shell/agent_monitor.h"
+#include "shell/clipboard_store.h"
 #include "shell/displays.h"
 #include "shell/feishu_source.h"
 #include "shell/games.h"
+#include "shell/ime_assistant.h"
 #include "shell/ime_status.h"
+#include "shell/mail_client.h"
 #include "shell/notification_listener.h"
+#include "shell/productivity_store.h"
+#include "shell/process_freezer.h"
 #include "shell/shell_taskbar.h"
 #include "shell/system_chrome.h"
 #include "shell/tray_model.h"
@@ -24,13 +37,20 @@
 #include "shell/usb_volume.h"
 #include "shell/wechat_source.h"
 #include "shell/win_key.h"
+#include "ui/clipboard_popup.h"
 #include "ui/control_center.h"
 #include "ui/desktop_widgets.h"
+#include "ui/dynamic_island.h"
 #include "ui/ime_bubble.h"
 #include "ui/menu_bar.h"
 #include "ui/notifications.h"
+#include "ui/screenshot_overlay.h"
+#include "ui/stage_host.h"
 #include "ui/start_menu.h"
+#include "ui/stats_overlay.h"
+#include "ui/translate_popup.h"
 #include "ui/tray_panel.h"
+#include "ui/workspace_popup.h"
 #include "win32_path.h"
 
 #include <dbt.h>
@@ -73,10 +93,17 @@ void ShowImeBubble(HWND foreground, const ImeStatus& status)
 
 void OnImeSample(ImeWatcher::Sample& sample)
 {
-    if (!g_app.imeOn || !g_app.imeWatcher)
+    if (!g_app.imeWatcher)
         return;
     ImeStatus status = sample.status;
     status.caps = status.upper = g_app.imeWatcher->CapsLock();
+    if (g_app.imeAssistant) {
+        ImeWatcher::Sample enriched = sample;
+        enriched.status = status;
+        g_app.imeAssistant->OnImeSample(enriched);
+    }
+    if (!g_app.imeOn)
+        return;
     const bool changed = g_app.imeWatch.Update(sample.foreground, status);
     const ImeStatus& shown = g_app.imeWatch.State();
     if (shown.Empty())
@@ -114,7 +141,7 @@ bool MessengerMainInForeground(Messenger m, DWORD pid)
 
 void PostMessengerCard(Messenger m, DWORD pid)
 {
-    if (!g_app.notes || !g_app.barOn.value_or(true) || !MessengerOn(m))
+    if (!g_app.notes || !(g_app.barOn.value_or(true) || g_app.displaySettings.islandEnabled) || !MessengerOn(m))
         return;
     if (MessengerMainInForeground(m, pid))
         return;
@@ -184,7 +211,8 @@ void HandleWinKeyMessage(WPARAM w)
 NoticeSourceSettings CurrentNoticeSourceSettings()
 {
     const Settings& s = g_app.displaySettings;
-    return {g_app.barOn.value_or(true), s.notifyListener, s.notifyWeChat, s.notifyQQ, s.notifyFeishu, s.notifyWeCom, s.notifyDingTalk};
+    return {g_app.barOn.value_or(true) || s.islandEnabled, s.notifyListener, s.notifyWeChat, s.notifyQQ, s.notifyFeishu, s.notifyWeCom,
+            s.notifyDingTalk};
 }
 
 void HandleNoticeMessage(LPARAM l)
@@ -425,6 +453,82 @@ bool HandleHostTimer(HWND h, WPARAM w)
             return SetTimer(h, kTrayFocusTimer, 150, nullptr), true;
         return KillTimer(h, kTrayFocusTimer), RestoreHiddenOverflowFocus(g_app.trayPanel ? g_app.trayPanel->Previous() : nullptr), true;
     }
+    if (w == kProductivityTimer && g_app.productivity) {
+        std::vector<std::wstring> finished;
+        g_app.productivity->TickOneSecond(finished);
+        if (g_app.workspace)
+            g_app.workspace->RefreshIfVisible();
+        for (const auto& lbl : finished) {
+            MessageBeep(MB_ICONASTERISK);
+            if (g_app.notes) {
+                Notice n;
+                n.source = L"timer";
+                n.app = L"Atrium";
+                n.title = Tr(L"Timer finished");
+                n.body = lbl;
+                n.time = GetTickCount64();
+                n.unread = true;
+                g_app.notes->Post(n);
+            }
+        }
+        if (!g_app.productivity->HasRunningTimer())
+            KillTimer(h, kProductivityTimer);
+        return true;
+    }
+    if (w == kWallpaperBgmTimer) {
+        if (!g_app.island)
+            return true;
+        const std::wstring dir = DataDirectory();
+        if (dir.empty() || !wallpaper::Controller(dir)) {
+            g_app.island->SetWallpaperBgm({});
+            return true;
+        }
+        const std::wstring statusPath = dir + L"\\Wallpaper\\status.json";
+        WIN32_FILE_ATTRIBUTE_DATA fad{};
+        if (!GetFileAttributesExW(statusPath.c_str(), GetFileExInfoStandard, &fad)) {
+            g_app.island->SetWallpaperBgm({});
+            return true;
+        }
+        const uint64_t stamp = (uint64_t(fad.ftLastWriteTime.dwHighDateTime) << 32) | fad.ftLastWriteTime.dwLowDateTime;
+        static uint64_t lastStamp = 0;
+        if (stamp != lastStamp) {
+            lastStamp = stamp;
+            std::string raw;
+            if (HANDLE f = CreateFileW(statusPath.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+                f != INVALID_HANDLE_VALUE) {
+                DWORD sz = GetFileSize(f, nullptr);
+                if (sz > 0 && sz <= 512 * 1024) {
+                    raw.resize(sz);
+                    DWORD rd = 0;
+                    if (!ReadFile(f, raw.data(), sz, &rd, nullptr))
+                        raw.clear();
+                    else
+                        raw.resize(rd);
+                }
+                CloseHandle(f);
+            }
+            DynamicIsland::WallpaperBgmState st;
+            winrt::Windows::Data::Json::JsonObject root{nullptr};
+            if (!raw.empty() && winrt::Windows::Data::Json::JsonObject::TryParse(winrt::to_hstring(raw), root) &&
+                root.HasKey(L"music") && root.GetNamedValue(L"music").ValueType() == winrt::Windows::Data::Json::JsonValueType::Object) {
+                const auto m = root.GetNamedObject(L"music");
+                st.active = m.GetNamedBoolean(L"active", false);
+                st.playing = m.GetNamedBoolean(L"playing", false);
+                st.showInIsland = m.GetNamedBoolean(L"showInIsland", false);
+                st.title = std::wstring(m.GetNamedString(L"title", L""));
+                st.artist = std::wstring(m.GetNamedString(L"artist", L""));
+                st.format = std::wstring(m.GetNamedString(L"format", L""));
+                st.trackIndex = static_cast<int>(m.GetNamedNumber(L"trackIndex", 0));
+                st.trackCount = static_cast<int>(m.GetNamedNumber(L"trackCount", 0));
+            }
+            g_app.island->SetWallpaperBgm(st);
+        }
+        return true;
+    }
+    if (g_app.stats && g_app.stats->HandleHostTimer(w))
+        return true;
+    if (g_app.memClean && g_app.memClean->HandleHostTimer(w))
+        return true;
     return false;
 }
 
@@ -449,6 +553,20 @@ void HandleDisplayOrDpiMessage(HWND h)
     SyncDisplayBars(g_app.displaySettings, true);
     if (g_app.menuBar)
         g_app.menuBar->RefreshDisplays();
+    if (g_app.stats)
+        g_app.stats->RefreshDisplays();
+    if (g_app.island)
+        g_app.island->RefreshDisplays();
+    if (g_app.windowEnhance)
+        g_app.windowEnhance->RefreshDisplays();
+    if (g_app.translate)
+        g_app.translate->RefreshDisplays();
+    if (g_app.clipboardPopup)
+        g_app.clipboardPopup->RefreshDisplays();
+    if (g_app.workspace)
+        g_app.workspace->RefreshDisplays();
+    if (g_app.imeAssistant)
+        g_app.imeAssistant->OnDisplayChanged();
     SetTimer(h, kDisplaySettleTimer, 2000, nullptr);
     UpdateDesktopMonitor(true);
 }
@@ -459,6 +577,8 @@ void HandleSettingChangeMessage(WPARAM w)
         SyncDisplayBars(g_app.displaySettings, true, true);
         UpdateDesktopMonitor(false);
     }
+    if (g_app.stats)
+        g_app.stats->OnThemeOrWorkAreaChanged();
 }
 
 void HandleCloseMessage(HWND h)
@@ -472,6 +592,10 @@ void HandleEndSessionMessage(WPARAM w)
 {
     if (w) {
         Log(L"core: session ending");
+        if (g_app.freezer)
+            g_app.freezer->ResumeAll();
+        if (g_app.imeAssistant)
+            g_app.imeAssistant->Shutdown();
         if (g_app.chrome)
             g_app.chrome->RestoreForExit();
     }
@@ -525,12 +649,17 @@ void ShellIsReady(const wchar_t* why)
     g_app.shellReady = true;
     KillTimer(g_app.host, kShellReadyTimer);
     Log(L"core: Explorer ready (%s) after %llu ms; tray host and taskbar take over", why, GetTickCount64() - g_app.shellWaitAt);
+    EnsureDesktopAgentInitialized();
     ApplyShellSettings(g_app.displaySettings);
 }
 
 void HandleTaskbarCreated()
 {
     ShellIsReady(L"its taskbar is up");
+    const bool hadAgent = g_app.desktopAgent != nullptr;
+    EnsureDesktopAgentInitialized();
+    if (!hadAgent && g_app.desktopAgent)
+        ApplyShellSettings(g_app.displaySettings);
     g_app.trayAdded = false;
     AddTrayIcon();
     if (g_app.tray)
@@ -541,6 +670,10 @@ void HandleTaskbarCreated()
         g_app.widgets->OnShellRestart();
     if (g_app.menuBar)
         g_app.menuBar->OnTaskbarCreated();
+    if (g_app.island)
+        g_app.island->RefreshDisplays();
+    if (g_app.windowEnhance)
+        g_app.windowEnhance->RefreshDisplays();
 }
 
 bool HandleUiAndStatusMessage(HWND h, UINT m, WPARAM w, LPARAM l, LRESULT& result)
@@ -569,6 +702,121 @@ bool HandleUiAndStatusMessage(HWND h, UINT m, WPARAM w, LPARAM l, LRESULT& resul
     case WM_ATRIUM_AGENT_DRAG_LEAVE: HandleAgentDragLeaveMessage(w); return true;
     case WM_ATRIUM_AGENT_DROP_FILES: HandleAgentDropFilesMessage(l); return true;
     case WM_LISTENER_ACCESS: ApplyShellSettings(g_app.displaySettings); return true;
+    case WM_ATRIUM_OPEN_TRANSLATE:
+        if (g_app.translate)
+            g_app.translate->Toggle(false);
+        return true;
+    case WM_ATRIUM_OPEN_CLIPBOARD:
+        if (g_app.clipboardPopup)
+            g_app.clipboardPopup->Toggle();
+        return true;
+    case WM_ATRIUM_OPEN_SCREENSHOT:
+        if (g_app.screenshot)
+            g_app.screenshot->StartCapture();
+        return true;
+    case WM_ATRIUM_OPEN_WORKSPACE:
+        if (g_app.workspace)
+            g_app.workspace->Open(WorkspacePopup::Tab::Todos);
+        return true;
+    case WM_ATRIUM_OPEN_MEMCLEAN:
+        if (g_app.memClean)
+            g_app.memClean->Open();
+        return true;
+    case WM_ATRIUM_MEMCLEAN_RUN:
+        if (g_app.memClean)
+            g_app.memClean->TriggerCleanAsync(w ? MemoryCleanMode::Deep : MemoryCleanMode::Smart, true);
+        return true;
+    case WM_ATRIUM_MEMCLEAN_DONE:
+        if (auto res = TakePosted<MemoryCleanResult>(l); g_app.memClean)
+            g_app.memClean->HandleCleanDone(std::move(res), w != 0);
+        return true;
+    case WM_ATRIUM_IME_CARET:
+        if (auto cs = TakePosted<CaretSample>(l); cs && g_app.imeAssistant)
+            g_app.imeAssistant->OnCaretSample(*cs);
+        return true;
+    case WM_ATRIUM_IME_TRIGGER:
+        if (g_app.imeAssistant)
+            g_app.imeAssistant->HandleTriggerMessage(w, l);
+        return true;
+    case WM_ATRIUM_IME_RPC_SYNC:
+        if (g_app.imeAssistant) {
+            g_app.imeAssistant->HandleRpcSync();
+            ApplyImeSettings(g_app.displaySettings);
+        }
+        return true;
+    case WM_ATRIUM_AGENT_UPDATE:
+        if (g_app.island && g_app.agentMonitor)
+            g_app.island->SetAgentsState(g_app.agentMonitor->Sessions(), g_app.agentMonitor->PendingApprovals());
+        return true;
+    case WM_ATRIUM_MAIL_UPDATE:
+        if (g_app.island && g_app.mail)
+            g_app.island->SetMailMessages(g_app.mail->RecentMessages(), g_app.mail->UnreadCount());
+        return true;
+    case WM_ATRIUM_MAIL_NOTICE:
+        if (auto mailMsg = TakePosted<MailMessage>(l); mailMsg && g_app.notes) {
+            Notice n;
+            n.source = L"mail";
+            n.app = mailMsg->provider == L"gmail" ? L"Gmail" : (mailMsg->provider == L"qq" ? L"QQ Mail" : mailMsg->accountEmail);
+            n.title = mailMsg->fromName;
+            n.body = mailMsg->subject;
+            n.time = GetTickCount64();
+            n.unread = true;
+            g_app.notes->Post(n);
+        }
+        return true;
+    case WM_ATRIUM_QUICKDROP_FILES:
+        if (auto files = TakePosted<std::vector<std::wstring>>(l); files && !files->empty()) {
+            if (g_app.shelf)
+                g_app.shelf->AddPaths(*files);
+            if (g_app.notes) {
+                const size_t count = files->size();
+                const size_t slash = files->front().find_last_of(L"\\/");
+                std::wstring name = slash == std::wstring::npos ? files->front() : files->front().substr(slash + 1);
+                if (count > 1)
+                    name += L"  +" + std::to_wstring(count - 1);
+                Notice n;
+                n.source = L"system";
+                n.app = Tr(L"QuickDrop");
+                n.title = count == 1 ? std::wstring(Tr(L"1 file received")) : TrFormat(L"%d files received", int(count));
+                n.body = name + L" · " + Tr(L"Added to the File Shelf");
+                n.time = GetTickCount64();
+                n.unread = true;
+                g_app.notes->Post(n);
+            }
+        }
+        return true;
+    case WM_ATRIUM_QUICKDROP_SENT:
+        if (auto sent = TakePosted<QuickDropSendResult>(l); sent && g_app.notes) {
+            Notice n;
+            n.source = L"system";
+            n.app = Tr(L"QuickDrop");
+            n.title = sent->error.empty()
+                ? (sent->files == 1 ? TrFormat(L"Sent 1 file to %s", sent->alias.c_str()) : TrFormat(L"Sent %d files to %s", int(sent->files), sent->alias.c_str()))
+                : Tr(L"QuickDrop could not send");
+            n.body = sent->error.empty() ? Tr(L"Delivered over the local network") : sent->error;
+            n.time = GetTickCount64();
+            n.unread = true;
+            g_app.notes->Post(n);
+        }
+        return true;
+    case WM_ATRIUM_QUICKDROP_APPROVAL:
+        if (g_app.island && g_app.quickDrop)
+            g_app.island->SetQuickDropApprovals(g_app.quickDrop->PendingApprovals());
+        return true;
+    case WM_ATRIUM_FREEZE_CHANGED:
+        if (g_app.stage)
+            g_app.stage->InvalidateAll();
+        return true;
+    case WM_ATRIUM_CLIP_CHANGED:
+        if (g_app.clipboardPopup)
+            g_app.clipboardPopup->RefreshItems();
+        if (g_app.island && g_app.clipboard)
+            g_app.island->SetClipboardCount(g_app.clipboard->Count());
+        return true;
+    case WM_CLIPBOARDUPDATE:
+        if (g_app.clipboard)
+            g_app.clipboard->OnClipboardUpdate(h);
+        return true;
     default: return false;
     }
 }
@@ -589,6 +837,26 @@ bool HandleSystemAndLifecycleMessage(HWND h, UINT m, WPARAM w, LPARAM l, LRESULT
         return false;
     case WM_USB: HandleUsbMessage(); return true;
     case WM_TIMER: return HandleHostTimer(h, w);
+    case WM_HOTKEY:
+        if (w == kHotkeyStageFreeze && g_app.freezer) {
+            HWND fg = GetForegroundWindow();
+            bool nowFrozen = false;
+            const FreezeOutcome res = g_app.freezer->ToggleWindowFreeze(fg, false, nowFrozen);
+            if (g_app.windowEnhance) {
+                if (res == FreezeOutcome::Frozen)
+                    g_app.windowEnhance->ShowToast(Tr(nowFrozen ? L"Process frozen" : L"Process thawed"));
+                else if (res == FreezeOutcome::ProtectedProcess)
+                    g_app.windowEnhance->ShowToast(Tr(L"Protected system process"));
+                else if (res == FreezeOutcome::AccessDenied)
+                    g_app.windowEnhance->ShowToast(Tr(L"Could not freeze process"));
+            }
+            return true;
+        }
+        if ((g_app.stats && g_app.stats->HandleHotkey(w)) || (g_app.translate && g_app.translate->HandleHotkey(w)) ||
+            (g_app.clipboardPopup && g_app.clipboardPopup->HandleHotkey(w)) || (g_app.screenshot && g_app.screenshot->HandleHotkey(w)) ||
+            (g_app.windowEnhance && g_app.windowEnhance->HandleHotkey(w)) || (g_app.memClean && g_app.memClean->HandleHotkey(w)))
+            return true;
+        return false;
     case WM_DISPLAYCHANGE:
     case WM_DPICHANGED: HandleDisplayOrDpiMessage(h); return true;
     case WM_SETTINGCHANGE: HandleSettingChangeMessage(w); return true;

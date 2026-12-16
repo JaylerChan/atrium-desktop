@@ -17,10 +17,14 @@ else()
     add_link_options("$<$<CONFIG:Release>:/DEBUG;/OPT:REF;/OPT:ICF>")
 endif()
 
-add_subdirectory(core)
-
 option(ATRIUM_BUILD_TESTS "Build native regression checks" OFF)
 if(ATRIUM_BUILD_TESTS)
     enable_testing()
+endif()
+
+add_subdirectory(core)
+add_subdirectory(wallpaper)
+add_dependencies(atrium_core atrium_wallpaper)
+if(ATRIUM_BUILD_TESTS)
     add_subdirectory(tests)
 endif()

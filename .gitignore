@@ -23,3 +23,10 @@ devshots/
 
 # The specimen photo behind the settings previews: a copyrighted wallpaper, kept local
 assets/specimen/
+
+# Local, user-selected web wallpapers, never redistributed with the application.
+assets/wallpapers/
+
+# Local toolchain installation artifacts
+/install_toolchains.done
+/install_toolchains.log

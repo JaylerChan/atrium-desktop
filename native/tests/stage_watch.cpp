@@ -65,4 +65,24 @@ TEST(StageWatchTest, DesktopDragDoesNotStowAndSelfResets)
     EXPECT_TRUE(atrium::StepStageDesktopStow(minState, true, false, start, 4, 4, 2260, 250)) << "no-click desktop entry stows after 250ms";
 }
 
+TEST(StageWatchTest, EdgeShelveThreeSegmentsAndCornerExclusion)
+{
+    const RECT mon{0, 0, 1920, 1080};
+    const RECT work{0, 32, 1920, 1000};
+    // span = (1000 - 48) - (32 + 48) = 872, top band = 80..952.
+    EXPECT_EQ(atrium::EvaluateStageEdgeShelveZone(mon, work, POINT{10, 40}, false, 1.0f, false), atrium::EdgeShelveZone::None);
+    EXPECT_EQ(atrium::EvaluateStageEdgeShelveZone(mon, work, POINT{10, 970}, false, 1.0f, false), atrium::EdgeShelveZone::None);
+    EXPECT_EQ(atrium::EvaluateStageEdgeShelveZone(mon, work, POINT{80, 300}, false, 1.0f, false), atrium::EdgeShelveZone::None);
+
+    EXPECT_EQ(atrium::EvaluateStageEdgeShelveZone(mon, work, POINT{10, 180}, false, 1.0f, false), atrium::EdgeShelveZone::Normal);
+    EXPECT_EQ(atrium::EvaluateStageEdgeShelveZone(mon, work, POINT{10, 500}, false, 1.0f, false), atrium::EdgeShelveZone::Freeze);
+    EXPECT_EQ(atrium::EvaluateStageEdgeShelveZone(mon, work, POINT{10, 820}, false, 1.0f, false), atrium::EdgeShelveZone::FreezeBreath);
+
+    EXPECT_EQ(atrium::EvaluateStageEdgeShelveZone(mon, work, POINT{1910, 180}, true, 1.0f, false), atrium::EdgeShelveZone::Normal);
+    EXPECT_EQ(atrium::EvaluateStageEdgeShelveZone(mon, work, POINT{1910, 500}, true, 1.0f, false), atrium::EdgeShelveZone::Freeze);
+    EXPECT_EQ(atrium::EvaluateStageEdgeShelveZone(mon, work, POINT{1910, 820}, true, 1.0f, false), atrium::EdgeShelveZone::FreezeBreath);
+
+    EXPECT_EQ(atrium::EvaluateStageEdgeShelveZone(mon, work, POINT{10, 500}, false, 1.0f, true), atrium::EdgeShelveZone::None);
+}
+
 } // namespace

@@ -23,4 +23,7 @@ bool IsWorkspaceFile(const std::wstring& path);
 // Returns foreground focus from Explorer's hidden tray overflow window to `previous` (or Progman).
 void RestoreHiddenOverflowFocus(HWND previous);
 
+// Shows a topmost popup window and reliably transfers foreground focus to it (even from a NOACTIVATE surface).
+void ActivateTopmostPopup(HWND hwnd, HWND focusTarget = nullptr);
+
 } // namespace atrium

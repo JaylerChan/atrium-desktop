@@ -24,25 +24,43 @@
 
 namespace atrium {
 
+class AgentMonitor;
+class AiUsageMonitor;
 class Bar;
 class CalendarPanel;
+class ClipboardPopup;
+class ClipboardStore;
 class ControlCenter;
 class DesktopAgentClient;
 class DesktopWidgets;
+class DynamicIsland;
 class ExtrasHost;
 class FeishuSource;
+class FileShelfStore;
 class GenieMinimize;
+class ImeAssistant;
 class ImeBubble;
 class ImeWatcher;
 class LifecycleServer;
+class LlmCliManager;
+class MailComposePopup;
+class MailManager;
+class MemoryCleanerPanel;
 class MenuBar;
 class NotificationListener;
 class Notifications;
+class PinManager;
+class ProcessFreezer;
+class ProductivityStore;
+class QuickDropService;
+class ScreenshotOverlay;
 class SettingsServer;
 class StageHost;
 class StartMenu;
+class StatsOverlay;
 class SystemChrome;
 class SystemStatusReader;
+class TranslatePopup;
 class TrayModel;
 class TrayPanel;
 class UpdateChecker;
@@ -50,6 +68,8 @@ class UsbVolumeMonitor;
 class WeChatSource;
 class WinKey;
 class WindowPreview;
+class WorkspacePopup;
+class WindowEnhance;
 
 inline constexpr UINT_PTR kStatusTimer = 0x52;        // the bar's status icon
 inline constexpr UINT_PTR kTrayFocusTimer = 0x53;     // after a forwarded tray click
@@ -57,6 +77,10 @@ inline constexpr UINT_PTR kReadyTimer = 0x54;         // only during an update s
 inline constexpr UINT_PTR kDisplaySettleTimer = 0x56; // once more after a display change, the topology settled
 inline constexpr UINT_PTR kMessengerTimer = 0x57;     // a chat app's flash: did a card with its text follow?
 inline constexpr UINT_PTR kShellReadyTimer = 0x58;    // signing in: is Explorer's taskbar up yet (WaitForShell)
+inline constexpr UINT_PTR kProductivityTimer = 0x59;  // 1s timer running only while countdown/stopwatch active
+inline constexpr UINT_PTR kWallpaperBgmTimer = 0x5A;  // polls Wallpaper/status.json for Dynamic Island BGM linkage
+inline constexpr uint64_t kIslandDropOverlayId = 0x49534C414E440001ULL;
+inline constexpr wchar_t kIslandDropKey[] = L"island-shelf";
 inline constexpr ULONGLONG kShellSettledMs = 15000, kShellWaitMs = 60000; // Explorer's taskbar up that long: settled; at most
 inline constexpr UINT kStatusMs = 3000;
 inline constexpr UINT kTrayId = 1;
@@ -123,11 +147,32 @@ struct AppState {
     std::unique_ptr<SystemChrome> chrome;
     std::unique_ptr<GlassMenu> menu;
     std::unique_ptr<MenuBar> menuBar; // the menu bar at the top of the main display (menuBar)
+    std::unique_ptr<LlmCliManager> llmCli;
+    std::unique_ptr<TranslatePopup> translate;
+    std::unique_ptr<ClipboardStore> clipboard;
+    std::unique_ptr<ClipboardPopup> clipboardPopup;
+    std::unique_ptr<FileShelfStore> shelf;
+    std::unique_ptr<AgentMonitor> agentMonitor;
+    std::unique_ptr<MailManager> mail;
+    std::unique_ptr<MailComposePopup> mailCompose;
+    std::unique_ptr<PinManager> pins;
+    std::unique_ptr<ScreenshotOverlay> screenshot;
+    std::unique_ptr<WindowEnhance> windowEnhance;
+    std::unique_ptr<ProductivityStore> productivity;
+    std::unique_ptr<QuickDropService> quickDrop;
+    std::unique_ptr<WorkspacePopup> workspace;
+    std::unique_ptr<DynamicIsland> island;
+    std::unique_ptr<StatsOverlay> stats;
+    std::unique_ptr<MemoryCleanerPanel> memClean;
+    std::unique_ptr<AiUsageMonitor> aiUsage;
     std::unique_ptr<WindowPreview> preview;
+    std::unique_ptr<ProcessFreezer> freezer;
     std::unique_ptr<StageHost> stage;
+    bool stageFreezeHotkeyRegistered = false;
     std::unique_ptr<GenieMinimize> genie;
     std::unique_ptr<WinKey> winKey;
     std::unique_ptr<ImeWatcher> imeWatcher; // the events that may change the input method (issue #56)
+    std::unique_ptr<ImeAssistant> imeAssistant;
     ImeWatch imeWatch;                      // what announces (a foreground change only reseeds it)
     std::unique_ptr<ImeBubble> ime;         // the bubble that announces while the bar is hidden
     bool imeOn = true;                      // the "show the input language" setting, as last applied
@@ -181,6 +226,7 @@ void ShowOverflow(const std::vector<std::wstring>& keys, RECT anchor);
 void Reorder(const std::wstring& key, int to);
 
 void ApplySettings(const Settings& s);
+void ApplyImeSettings(const Settings& s);
 // The tray host and the system taskbar's chrome, which wait for Explorer (g_app.shellReady).
 void ApplyShellSettings(const Settings& s);
 // Signing in, a logon task starts Atrium before Explorer: taking the tray and hiding the taskbar
@@ -194,6 +240,8 @@ void ConfigureBar(Bar& bar);
 std::vector<TaskItem> BarItems();
 void SyncDisplayBars(const Settings& settings, bool refresh = false, bool workAreaOnly = false);
 void SyncDesktopDropBars();
+void SyncWindowEnhanceOccupiedRects();
+void EnsureDesktopAgentInitialized();
 void UpdateDesktopMonitor(bool notify);
 
 void HandleAgentDragOverMessage(WPARAM w);

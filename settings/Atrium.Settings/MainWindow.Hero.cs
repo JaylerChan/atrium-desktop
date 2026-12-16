@@ -521,7 +521,7 @@ public sealed partial class MainWindow
 
     private void UpdateCustomSwatch()
     {
-        if (_page != 0 || (_swatchSettings?.SameMaterial(CurrentSettings) ?? false)) return;
+        if (_page != SettingsPageId.Material || (_swatchSettings?.SameMaterial(CurrentSettings) ?? false)) return;
         _swatchSettings = CurrentSettings.Clone();
         _swatchWorker?.Post(_swatchSettings);
     }

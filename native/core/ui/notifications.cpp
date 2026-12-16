@@ -82,7 +82,8 @@ Notifications::Notifications(HINSTANCE instance)
     center_.surface->onDismiss = [this] { center_.surface->Hide(), centerClosed_ = GetTickCount64(); };
 }
 
-void Notifications::SetOptions(double timeoutSeconds, bool hideBody, const std::wstring& placement, bool notifyFullscreen, bool notifyAlways)
+void Notifications::SetOptions(double timeoutSeconds, bool hideBody, const std::wstring& placement, bool notifyFullscreen, bool notifyAlways,
+                               bool popupsEnabled)
 {
     // A corner of the main screen (topLeft, topRight, bottomLeft, bottomRight), else over the bar.
     const bool corner = placement == L"topLeft" || placement == L"topRight" || placement == L"bottomLeft" || placement == L"bottomRight";
@@ -98,6 +99,9 @@ void Notifications::SetOptions(double timeoutSeconds, bool hideBody, const std::
     ApplyAlways(notifyAlways);
     hideBody_ = hideBody;
     notifyFullscreen_ = notifyFullscreen;
+    popupsEnabled_ = popupsEnabled;
+    if (!popupsEnabled_)
+        HidePopup(L"cards disabled");
     // With their text hidden, the cards stay out of screenshots too.
     popup_.surface->SetPrivate(hideBody);
     center_.surface->SetPrivate(hideBody);
@@ -224,6 +228,8 @@ bool Notifications::Post(Notice n, bool silent)
         // The sender reports the notification/conversation read: withdraw matching cards
         // (by externalId for listener toasts, keeping merged cards until every id is gone).
         Withdraw(n);
+        if (onNoticeWithdrawn)
+            onNoticeWithdrawn(n);
         return true;
     }
     n.time = GetTickCount64();
@@ -240,6 +246,10 @@ bool Notifications::Post(Notice n, bool silent)
         // The oldest went: so do their places in a stack held back meanwhile.
         std::erase_if(popupIds_, [&](uint64_t id) { return std::ranges::none_of(notices_, [&](const Notice& o) { return o.id == id; }); });
     }
+    if (onNoticePosted)
+        onNoticePosted(n, silent);
+    if (!popupsEnabled_)
+        silent = true;
     if (n.source == L"atrium-update") {
         // Advance the update generation before any early return (e.g. panel hold or quiet hours)
         // so a replacement banner cannot inherit an older release's presentation acknowledgement.

@@ -5,6 +5,7 @@
 
 #include <imm.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cwctype>
 #include <memory>
@@ -94,9 +95,10 @@ std::wstring ImeGlyph(const ImeStatus& status)
     }
 }
 
-ImeStatus QueryImeStatus(HWND foreground, bool askIme)
+ImeStatus QueryImeStatus(HWND foreground, bool askIme, UINT timeoutMs)
 {
     ImeStatus status;
+    status.focusHwnd = foreground;
     if (!foreground)
         return status;
     const DWORD thread = GetWindowThreadProcessId(foreground, nullptr);
@@ -111,14 +113,18 @@ ImeStatus QueryImeStatus(HWND foreground, bool askIme)
         status.reliable = false; // the identity alone: the control messages were not asked
         return status;
     }
+    const UINT timeout = (std::clamp)(timeoutMs, 30u, 2000u);
     if (status.ime) {
         if (HWND ime = ImmGetDefaultIMEWnd(foreground)) {
             DWORD_PTR answer = 0;
-            if (SendMessageTimeoutW(ime, WM_IME_CONTROL, IMC_GETOPENSTATUS, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 120, &answer))
+            if (SendMessageTimeoutW(ime, WM_IME_CONTROL, IMC_GETOPENSTATUS, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, timeout, &answer)) {
+                status.openStatusRaw = static_cast<DWORD>(answer);
                 status.open = answer != 0;
-            else
+            } else {
                 status.reliable = false; // a stalled IME window answers nothing: not a state
-            if (SendMessageTimeoutW(ime, WM_IME_CONTROL, IMC_GETCONVERSIONMODE, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 120, &answer)) {
+            }
+            if (SendMessageTimeoutW(ime, WM_IME_CONTROL, IMC_GETCONVERSIONMODE, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, timeout, &answer)) {
+                status.conversionModeRaw = static_cast<DWORD>(answer);
                 status.native = (answer & IME_CMODE_NATIVE) != 0;
                 status.fullShape = (answer & IME_CMODE_FULLSHAPE) != 0;
             } else {
@@ -164,6 +170,11 @@ ImeWatcher::~ImeWatcher()
     g_watcher = nullptr;
 }
 
+void ImeWatcher::SetDetectionTimeoutMs(UINT ms)
+{
+    timeoutMs_.store((std::clamp)(ms, 30u, 2000u));
+}
+
 void ImeWatcher::Toggle()
 {
     toggle_ = true;
@@ -192,14 +203,15 @@ void ImeWatcher::Run()
         HWND foreground = GetForegroundWindow();
         if (!foreground)
             continue;
+        const UINT timeoutMs = timeoutMs_.load();
         HWND focus = FocusWindow(foreground), asked = focus;
-        ImeStatus status = QueryImeStatus(focus);
+        ImeStatus status = QueryImeStatus(focus, true, timeoutMs);
         if (status.Empty() && focus != foreground)
-            status = QueryImeStatus(asked = foreground);
+            status = QueryImeStatus(asked = foreground, true, timeoutMs);
         if (toggle_.exchange(false) && status.reliable) {
             if (!Switch(asked, status))
                 std::this_thread::sleep_for(std::chrono::milliseconds(50)); // WM_INPUTLANGCHANGEREQUEST is posted; let the foreground thread process it
-            status = QueryImeStatus(asked);
+            status = QueryImeStatus(asked, true, timeoutMs);
         }
         if (foreground != GetForegroundWindow() || FocusWindow(foreground) != focus)
             continue; // the foreground moved while the IME was asked: not a state of anything
@@ -213,7 +225,7 @@ void ImeWatcher::Run()
             last = status;
         if (status.Empty() || !status.reliable)
             continue; // never announce a read that did not finish
-        PostOwned(window_, message_, 0, std::make_unique<Sample>(Sample{foreground, status}));
+        PostOwned(window_, message_, 0, std::make_unique<Sample>(Sample{foreground, focus, status}));
     }
 }
 

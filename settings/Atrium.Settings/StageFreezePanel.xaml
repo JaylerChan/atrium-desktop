@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Atrium.Settings.StageFreezePanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Atrium.Settings">
+
+    <StackPanel Spacing="10">
+        <Grid Margin="0,0,0,2">
+            <StackPanel Spacing="2" VerticalAlignment="Center" Margin="4,0,0,0">
+                <TextBlock Text="Frozen processes" Style="{StaticResource SectionStyle}" Margin="0" />
+                <TextBlock x:Name="StatusNote"
+                           Text="Suspended processes consume zero CPU and keep memory state ready for instant resume."
+                           Style="{StaticResource FootnoteStyle}" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <Button x:Name="RefreshButton" Content="Refresh" Click="OnRefreshClicked" />
+                <Button x:Name="ThawAllButton" Content="Thaw all" Click="OnThawAllClicked" IsEnabled="False" />
+            </StackPanel>
+        </Grid>
+
+        <Border Style="{StaticResource GroupStyle}">
+            <Grid>
+                <StackPanel x:Name="FrozenList" Spacing="0" Visibility="Collapsed" />
+                <StackPanel x:Name="FrozenEmpty" Padding="24,28,24,28" Spacing="6" HorizontalAlignment="Center">
+                    <TextBlock Text="No frozen processes right now" Style="{StaticResource RowTitleStyle}" HorizontalAlignment="Center" />
+                    <TextBlock Text="Drag any window to the middle or bottom third of the Stage Manager edge, or press the shortcut to freeze."
+                               Style="{StaticResource FootnoteStyle}" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="460" />
+                </StackPanel>
+            </Grid>
+        </Border>
+    </StackPanel>
+</UserControl>

@@ -28,6 +28,33 @@ inline StageEdgeResult EvaluateStageEdge(RECT monitorRect, RECT workRect, POINT 
     return {hit, outerDwellMs};
 }
 
+enum class EdgeShelveZone { None = 0, Normal = 1, Freeze = 2, FreezeBreath = 3 };
+
+// Evaluates which of the 3 pure-motion drag-to-edge shelve zones the cursor occupies,
+// leaving a 48 DIP corner margin top/bottom so hot-corners stay unaffected, and yielding when
+// Shift-drag Snap Zones is active.
+inline EdgeShelveZone EvaluateStageEdgeShelveZone(RECT monitorRect, RECT workRect, POINT cursor, bool onRight, float scale, bool snapZonesActive)
+{
+    if (snapZonesActive || !PtInRect(&monitorRect, cursor))
+        return EdgeShelveZone::None;
+    const LONG marginPx = std::max<LONG>(48L, std::lround(48.0f * scale));
+    const LONG top = workRect.top + marginPx;
+    const LONG bottom = workRect.bottom - marginPx;
+    if (bottom <= top + 60L || cursor.y < top || cursor.y >= bottom)
+        return EdgeShelveZone::None;
+    const LONG bandPx = std::max<LONG>(28L, std::lround(36.0f * scale));
+    const bool inBand = onRight ? (cursor.x >= monitorRect.right - bandPx) : (cursor.x < monitorRect.left + bandPx);
+    if (!inBand)
+        return EdgeShelveZone::None;
+    const LONG span = bottom - top;
+    const LONG rel = cursor.y - top;
+    if (rel * 3 < span)
+        return EdgeShelveZone::Normal;
+    if (rel * 3 < span * 2)
+        return EdgeShelveZone::Freeze;
+    return EdgeShelveZone::FreezeBreath;
+}
+
 struct StageDesktopStowState {
     ULONGLONG desktopSince = 0;
     bool onDesktop = false;

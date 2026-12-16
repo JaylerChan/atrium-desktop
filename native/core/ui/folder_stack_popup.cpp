@@ -4,10 +4,12 @@
 #include "localization.h"
 #include "render/ui_font.h"
 
+#include <shellapi.h>
 #include <windowsx.h>
 
 #include <algorithm>
 #include <cmath>
+#include <string_view>
 
 namespace atrium {
 
@@ -19,6 +21,8 @@ constexpr double kLabelDelayMs = 70, kLabelMs = 200; // a name's capsule, after 
 constexpr double kCloseMs = 170, kCloseStaggerMs = 12;
 constexpr double kRowMs = 240, kRowStaggerMs = 14;
 constexpr UINT_PTR kCloseTimer = 0x5354;
+constexpr UINT_PTR kDragWatchTimer = 0x5355;
+constexpr UINT kDragWatchMs = 100;
 constexpr int kManage = -2;
 
 D2D1_COLOR_F Alpha(D2D1_COLOR_F c, float a) { return D2D1::ColorF(c.r, c.g, c.b, c.a * a); }
@@ -34,6 +38,85 @@ D2D1_RECT_F ManageButton(const StackPlacement& p, float scale)
     return D2D1::RectF(w / 2 - 96, h - 18 - 30, w / 2 + 96, h - 18);
 }
 
+struct StackDropTarget : winrt::implements<StackDropTarget, IDropTarget> {
+    FolderStackPopup* popup = nullptr;
+    bool files = false;
+    explicit StackDropTarget(FolderStackPopup* p) : popup(p) {}
+
+    void Eval(POINTL pt, DWORD allowed, DWORD* effect) const
+    {
+        if (!effect)
+            return;
+        std::wstring key;
+        const bool ok = files && popup && popup->ApplyFileDragOver(POINT{pt.x, pt.y}, key);
+        *effect = ok ? ((allowed & DROPEFFECT_MOVE) ? DROPEFFECT_MOVE : DROPEFFECT_COPY) : DROPEFFECT_NONE;
+    }
+
+    HRESULT __stdcall DragEnter(IDataObject* data, DWORD, POINTL pt, DWORD* effect) override
+    {
+        const DWORD allowed = effect ? *effect : DROPEFFECT_NONE;
+        FORMATETC fe{CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+        files = data && data->QueryGetData(&fe) == S_OK;
+        Eval(pt, allowed, effect);
+        return S_OK;
+    }
+
+    HRESULT __stdcall DragOver(DWORD, POINTL pt, DWORD* effect) override
+    {
+        const DWORD allowed = effect ? *effect : DROPEFFECT_NONE;
+        Eval(pt, allowed, effect);
+        return S_OK;
+    }
+
+    HRESULT __stdcall DragLeave() override
+    {
+        if (popup)
+            popup->ApplyFileDragLeave();
+        return S_OK;
+    }
+
+    HRESULT __stdcall Drop(IDataObject* data, DWORD, POINTL pt, DWORD* effect) override
+    {
+        const DWORD allowed = effect ? *effect : DROPEFFECT_NONE;
+        if (effect)
+            *effect = DROPEFFECT_NONE;
+        std::wstring key;
+        const bool ok = files && popup && popup->ApplyFileDragOver(POINT{pt.x, pt.y}, key);
+        if (!ok || !data || (allowed & (DROPEFFECT_MOVE | DROPEFFECT_COPY)) == 0) {
+            if (popup)
+                popup->ApplyFileDragLeave();
+            return S_OK;
+        }
+        FORMATETC fe{CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+        STGMEDIUM sm{};
+        if (FAILED(data->GetData(&fe, &sm))) {
+            if (popup)
+                popup->ApplyFileDragLeave();
+            return S_OK;
+        }
+        std::vector<std::wstring> paths;
+        if (auto* drop = static_cast<HDROP>(GlobalLock(sm.hGlobal))) {
+            const UINT count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
+            for (UINT i = 0; i < count && paths.size() < 64; ++i) {
+                if (const UINT len = DragQueryFileW(drop, i, nullptr, 0); len > 0) {
+                    std::wstring p(len + 1, L'\0');
+                    if (const UINT copied = DragQueryFileW(drop, i, p.data(), UINT(p.size())); copied > 0) {
+                        p.resize(copied);
+                        paths.push_back(std::move(p));
+                    }
+                }
+            }
+            GlobalUnlock(sm.hGlobal);
+        }
+        ReleaseStgMedium(&sm);
+        if (!paths.empty())
+            popup->ApplyDropFiles(key, paths);
+        else
+            popup->ApplyFileDragLeave();
+        return S_OK;
+    }
+};
+
 } // namespace
 
 FolderStackPopup::FolderStackPopup(HINSTANCE instance, FolderStackModel& model) : surface_(instance, L"Atrium Stacks", true), model_(model)
@@ -42,6 +125,24 @@ FolderStackPopup::FolderStackPopup(HINSTANCE instance, FolderStackModel& model) 
     surface_.message = [this](UINT m, WPARAM w, LPARAM l, LRESULT& r) { return Message(m, w, l, r); };
     surface_.onDismiss = [this] { Close(); };
     DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(dwrite_.put()));
+    oleReady_ = SUCCEEDED(OleInitialize(nullptr));
+    if (oleReady_ && surface_.Hwnd()) {
+        dropTarget_ = winrt::make<StackDropTarget>(this);
+        if (FAILED(RegisterDragDrop(surface_.Hwnd(), dropTarget_.get())))
+            dropTarget_ = nullptr;
+    }
+}
+
+FolderStackPopup::~FolderStackPopup()
+{
+    if (dropTarget_ && surface_.Hwnd()) {
+        RevokeDragDrop(surface_.Hwnd());
+        dropTarget_ = nullptr;
+    }
+    if (oleReady_) {
+        OleUninitialize();
+        oleReady_ = false;
+    }
 }
 
 void FolderStackPopup::Open(RECT entry, RECT bar)
@@ -52,21 +153,52 @@ void FolderStackPopup::Open(RECT entry, RECT bar)
     if (folders_.size() > maxVisible_)
         folders_.resize(maxVisible_);
     KillTimer(surface_.Hwnd(), kCloseTimer);
+    KillTimer(surface_.Hwnd(), kDragWatchTimer);
     closing_ = false;
+    dragOpened_ = false;
+    dragReleaseTicks_ = 0;
     hover_ = pressed_ = sel_ = -1;
     hoverAnim_.clear();
     openedMs_ = ClockMs();
-    Place(true);
+    Place(true, true);
+}
+
+void FolderStackPopup::OpenForDrag(RECT entry, RECT bar)
+{
+    if (surface_.Visible() && !closing_)
+        return;
+    entry_ = entry;
+    bar_ = bar;
+    folders_ = model_.Snapshot();
+    if (folders_.size() > maxVisible_)
+        folders_.resize(maxVisible_);
+    KillTimer(surface_.Hwnd(), kCloseTimer);
+    KillTimer(surface_.Hwnd(), kDragWatchTimer);
+    closing_ = false;
+    dragOpened_ = true;
+    dragReleaseTicks_ = 0;
+    hover_ = pressed_ = sel_ = -1;
+    hoverAnim_.clear();
+    openedMs_ = ClockMs();
+    Place(true, false);
+    if (surface_.Hwnd())
+        SetTimer(surface_.Hwnd(), kDragWatchTimer, kDragWatchMs, nullptr);
 }
 
 void FolderStackPopup::Close()
 {
+    dragOpened_ = false;
+    dragReleaseTicks_ = 0;
+    if (surface_.Hwnd())
+        KillTimer(surface_.Hwnd(), kDragWatchTimer);
     if (!surface_.Visible() || closing_)
         return;
     lastClosed_ = GetTickCount64();
     pressed_ = hover_ = sel_ = -1;
     if (!place_.fan || folders_.empty()) {
         surface_.Hide();
+        if (onDropLayoutChanged)
+            onDropLayoutChanged();
         return;
     }
     // The fan gathers back into the entry, then the window goes.
@@ -75,6 +207,66 @@ void FolderStackPopup::Close()
     const double total = kCloseMs + kCloseStaggerMs * double(place_.items.size());
     SetTimer(surface_.Hwnd(), kCloseTimer, UINT(total) + 20, nullptr);
     surface_.Invalidate();
+    if (onDropLayoutChanged)
+        onDropLayoutChanged();
+}
+
+RECT FolderStackPopup::DropRect() const
+{
+    if (!surface_.Visible() || closing_ || IsRectEmpty(&place_.window))
+        return RECT{};
+    const bool hasDest = std::ranges::any_of(folders_, [](const StackFolder& f) { return !f.isFile && !f.missing; });
+    return hasDest ? place_.window : RECT{};
+}
+
+bool FolderStackPopup::ContainsDropPoint(POINT screen) const
+{
+    const RECT r = DropRect();
+    return !IsRectEmpty(&r) && PtInRect(&r, screen) != FALSE;
+}
+
+bool FolderStackPopup::ApplyFileDragOver(POINT screen, std::wstring& keyOut)
+{
+    keyOut.clear();
+    if (!ContainsDropPoint(screen)) {
+        ApplyFileDragLeave();
+        return false;
+    }
+    const int i = HitAt(surface_.ScreenToContent(screen));
+    const bool valid = i >= 0 && size_t(i) < folders_.size() && !folders_[size_t(i)].isFile && !folders_[size_t(i)].missing;
+    const int nextHover = valid ? i : -1;
+    if (nextHover != hover_) {
+        hover_ = nextHover;
+        sel_ = -1;
+        surface_.Invalidate();
+    }
+    if (!valid)
+        return false;
+    keyOut = std::wstring(kStackFolderDropPrefix) + folders_[size_t(i)].path;
+    return true;
+}
+
+void FolderStackPopup::ApplyFileDragLeave()
+{
+    if (hover_ != -1) {
+        hover_ = -1;
+        surface_.Invalidate();
+    }
+}
+
+void FolderStackPopup::ApplyDropFiles(const std::wstring& key, const std::vector<std::wstring>& files)
+{
+    if (hover_ != -1) {
+        hover_ = -1;
+        surface_.Invalidate();
+    }
+    constexpr std::wstring_view kPrefix(kStackFolderDropPrefix);
+    if (key.starts_with(kPrefix) && !files.empty()) {
+        const std::wstring dest = key.substr(kPrefix.size());
+        if (!dest.empty())
+            model_.MoveFilesToFolder(dest, files);
+    }
+    Close();
 }
 
 void FolderStackPopup::Refresh()
@@ -97,7 +289,7 @@ void FolderStackPopup::Refresh()
     surface_.Invalidate();
 }
 
-void FolderStackPopup::Place(bool show)
+void FolderStackPopup::Place(bool show, bool activate)
 {
     MONITORINFO mi{sizeof(mi)};
     GetMonitorInfoW(MonitorFromRect(&bar_, MONITOR_DEFAULTTONEAREST), &mi);
@@ -120,11 +312,13 @@ void FolderStackPopup::Place(bool show)
         surface_.SetShapes({}); // one card: the whole content
     const POINT from{(entry_.left + entry_.right) / 2, (entry_.top + entry_.bottom) / 2};
     if (show)
-        surface_.Show(place_.window, true, from, !fan); // the fan unfolds by itself
+        surface_.Show(place_.window, activate, from, !fan); // the fan unfolds by itself
     else
         surface_.Move(place_.window);
     if (fan)
         PublishFanGlass(ClockMs());
+    if (onDropLayoutChanged)
+        onDropLayoutChanged();
 }
 
 float FolderStackPopup::Unfold(size_t i, double now, float& opacity) const
@@ -307,12 +501,27 @@ bool FolderStackPopup::Message(UINT m, WPARAM w, LPARAM l, LRESULT&)
     const POINT pt{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
     switch (m) {
     case WM_TIMER:
-        if (w != kCloseTimer)
-            return false;
-        KillTimer(surface_.Hwnd(), kCloseTimer);
-        closing_ = false;
-        surface_.Hide(false); // the fan has gathered: nothing left to animate
-        return true;
+        if (w == kCloseTimer) {
+            KillTimer(surface_.Hwnd(), kCloseTimer);
+            closing_ = false;
+            surface_.Hide(false); // the fan has gathered: nothing left to animate
+            if (onDropLayoutChanged)
+                onDropLayoutChanged();
+            return true;
+        }
+        if (w == kDragWatchTimer) {
+            if (!dragOpened_ || !surface_.Visible() || closing_) {
+                KillTimer(surface_.Hwnd(), kDragWatchTimer);
+                return true;
+            }
+            const bool down = (GetAsyncKeyState(VK_LBUTTON) < 0) || (GetAsyncKeyState(VK_RBUTTON) < 0);
+            if (down)
+                dragReleaseTicks_ = 0;
+            else if (++dragReleaseTicks_ >= 2)
+                Close();
+            return true;
+        }
+        return false;
     case WM_ACTIVATE:
         if (LOWORD(w) == WA_INACTIVE)
             Close();

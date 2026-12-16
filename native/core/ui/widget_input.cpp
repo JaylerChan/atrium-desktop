@@ -52,17 +52,24 @@ void DesktopWidgets::DragSize(Widget& w, POINT screen)
     const RECT& d = w.downRect; // the edges that stay: the top, and the side away from the grip
     float width = float(w.growLeft ? d.right - screen.x : screen.x - d.left) / s;
     float height = float(screen.y - d.top) / s;
-    const float half = kWidgetCell + (kWidgetGap + kWidgetCell) / 2; // between one cell and two
-    WidgetSize size = height > half ? WidgetSize::Large : width > half ? WidgetSize::Medium : WidgetSize::Small;
-    if (size == WidgetSize::Large && !WidgetSupports(w.kind, size))
-        size = WidgetSize::Medium;
-    if (!WidgetSupports(w.kind, size))
-        size = WidgetSize::Small;
+    WidgetSize size = WidgetSize::Small;
+    float bestDist = 1e18f;
+    for (WidgetSize cand : {WidgetSize::Small, WidgetSize::Medium, WidgetSize::Large, WidgetSize::XLarge, WidgetSize::XXLarge}) {
+        if (!WidgetSupports(w.kind, cand))
+            continue;
+        const float dx = width - WidgetWidth(cand);
+        const float dy = height - WidgetHeight(cand);
+        const float dist = dx * dx + dy * dy;
+        if (dist < bestDist) {
+            bestDist = dist;
+            size = cand;
+        }
+    }
     // The column that keeps the fixed side where it was (near the middle a size may be placed
     // from the other edge, CellRect): within half a cell, or the widget stays as it is.
     int col = -1;
     LONG best = LONG(std::lround((kWidgetCell + kWidgetGap) * s / 2));
-    for (int c = std::max(0, w.downCol - 2); c <= w.downCol + 2; ++c) {
+    for (int c = std::max(0, w.downCol - 4); c <= w.downCol + 4; ++c) {
         if (!Fits(c, w.row, size, &w))
             continue;
         RECT r = CellRect(c, w.row, size);
@@ -155,8 +162,8 @@ bool DesktopWidgets::OnLButtonDown(Widget& w)
     w.downCol = w.col;
     if (w.resizing) {
         EndEdit(w);
-        w.surface->ReserveResize(D2D1::SizeF(WidgetWidth(WidgetSupports(w.kind, WidgetSize::Medium) ? WidgetSize::Medium : WidgetSize::Small),
-                                             WidgetHeight(WidgetSupports(w.kind, WidgetSize::Large) ? WidgetSize::Large : WidgetSize::Small)));
+        const WidgetSize maxS = WidgetMaxSize(w.kind);
+        w.surface->ReserveResize(D2D1::SizeF(WidgetWidth(maxS), WidgetHeight(maxS)));
     }
     w.selecting = !w.resizing && w.kind == WidgetKind::Notes && w.content.editing;
     if (w.selecting) // in the note being typed: the press places the caret (Shift: extends the selection)
@@ -696,7 +703,7 @@ void DesktopWidgets::Menu(Widget& w)
     if (!menu)
         return;
     constexpr int kSmall = 1, kMedium = 2, kLarge = 3, kRemove = 4, kFolder = 5, kNextPhoto = 6, kClearDone = 7, kAdd = 8, kCities = 9;
-    constexpr int kCut = 10, kCopy = 11, kPaste = 12, kSelectAll = 13;
+    constexpr int kCut = 10, kCopy = 11, kPaste = 12, kSelectAll = 13, kXLarge = 14, kXXLarge = 15;
     std::vector<MenuEntry> entries;
     // The note being typed: its text's commands first. The menu takes the focus (and ends the typing),
     // so the caret and selection are kept for the command.
@@ -714,6 +721,10 @@ void DesktopWidgets::Menu(Widget& w)
     size(kSmall, WidgetSize::Small, Tr(L"Small"));
     size(kMedium, WidgetSize::Medium, Tr(L"Medium"));
     size(kLarge, WidgetSize::Large, Tr(L"Large"));
+    if (WidgetSupports(w.kind, WidgetSize::XLarge))
+        size(kXLarge, WidgetSize::XLarge, Tr(L"Extra large (3×3)"));
+    if (WidgetSupports(w.kind, WidgetSize::XXLarge))
+        size(kXXLarge, WidgetSize::XXLarge, Tr(L"Giant (4×4)"));
     entries.push_back({});
     if (w.kind == WidgetKind::Photos) {
         entries.push_back({Tr(L"Choose a photo folder…"), kFolder});
@@ -764,6 +775,8 @@ void DesktopWidgets::Menu(Widget& w)
         case kSmall:
         case kMedium:
         case kLarge: Resize(wd, cmd == kSmall ? WidgetSize::Small : cmd == kMedium ? WidgetSize::Medium : WidgetSize::Large); break;
+        case kXLarge: Resize(wd, WidgetSize::XLarge); break;
+        case kXXLarge: Resize(wd, WidgetSize::XXLarge); break;
         case kFolder: PickFolder(wd); break;
         case kCities: PickCity(wd, p); break;
         case kNextPhoto: LoadPhoto(wd, true); break;

@@ -29,6 +29,46 @@ std::wstring StemOf(const std::wstring& s)
     return (v.size() > 4 && v.ends_with(L".exe")) ? v.substr(0, v.size() - 4) : v;
 }
 
+std::wstring AumidAppToken(const std::wstring& s)
+{
+    const std::wstring v = StemOf(s);
+    if (const size_t dot = v.rfind(L'.'); dot != std::wstring::npos && dot + 1 < v.size())
+        return v.substr(dot + 1);
+    return v;
+}
+
+bool TipMatchesAppName(const std::wstring& tip, const std::wstring& name)
+{
+    if (name.size() < 2 || !tip.starts_with(name))
+        return false;
+    if (tip.size() == name.size())
+        return true;
+    size_t pos = name.size();
+    while (pos < tip.size() && (tip[pos] == L' ' || tip[pos] == L'\u3000'))
+        ++pos;
+    if (pos >= tip.size())
+        return true;
+    const wchar_t ch = tip[pos];
+    if (ch == L':' || ch == L'\uff1a' || ch == L'(' || ch == L'\uff08' || ch == L'[' || ch == L'\u3010' ||
+        ch == L'|' || ch == L'\n' || ch == L'\r' || ch == L'\t')
+        return true;
+    if (ch == L'-' || ch == L'\u2013' || ch == L'\u2014')
+        return pos > name.size();
+    return false;
+}
+
+bool StemMatchesTaskItem(const TaskItem& t, const PinnedApp& pin, const TaskModel* tasks, const std::wstring& key, const std::wstring& appName)
+{
+    const std::wstring s1 = StemOf(appName), s2 = AumidAppToken(key);
+    auto eq = [&](const std::wstring& candidate) {
+        if (candidate.empty())
+            return false;
+        const std::wstring st = StemOf(candidate);
+        return (s1.size() >= 2 && st == s1) || (s2.size() >= 2 && st == s2);
+    };
+    return eq(tasks ? tasks->FileLocation(t.key) : std::wstring{}) || eq(pin.path) || eq(t.key) || eq(t.name);
+}
+
 std::wstring_view NoticeAumidView(const Notice& n)
 {
     if (!n.appId.empty())
@@ -140,13 +180,21 @@ bool TrayIconMatchesNotice(const TrayIcon& icon, const Notice& n)
                                                                                   std::wstring{};
     if (!noticeFamily.empty() && !iconFamily.empty() && noticeFamily == iconFamily)
         return true;
-    const std::wstring a = StemOf(n.app), b = StemOf(noticeAumid);
+    const std::wstring a = StemOf(n.app), b = StemOf(noticeAumid), c = AumidAppToken(noticeAumid);
     const std::wstring stem = (icon.trustedIdentity && !icon.exe.empty()) ? StemOf(icon.exe) : std::wstring{};
     const std::wstring tip = FoldCase(TrayModel::Title(icon.tip));
-    return std::ranges::any_of(std::array<const std::wstring*, 2>{&a, &b}, [&](const std::wstring* ptr) {
-        const std::wstring& name = *ptr;
-        return name.size() >= 2 && ((!stem.empty() && stem == name) || (tip.starts_with(name) && (tip.size() == name.size() || !iswalnum(tip[name.size()]))));
-    });
+    const std::array<const std::wstring*, 3> names{&a, &b, &c};
+    if (!stem.empty()) {
+        for (const std::wstring* ptr : names) {
+            if (ptr->size() >= 2 && stem == *ptr)
+                return true;
+        }
+        for (const std::wstring* ptr : names) {
+            if (ptr->size() >= 2 && (stem.starts_with(*ptr + L"-") || stem.starts_with(*ptr + L"_")))
+                return false;
+        }
+    }
+    return std::ranges::any_of(names, [&](const std::wstring* ptr) { return TipMatchesAppName(tip, *ptr); });
 }
 
 bool ShouldOpenSystemNotificationCenter(std::wstring_view source, std::wstring_view appId)
@@ -171,16 +219,18 @@ NoticeAppRoute ChooseNoticeAppRoute(const NoticeAppRouteInput& in)
 }
 
 std::pair<std::wstring, HWND> FindAppTarget(const TaskModel* tasks, const std::wstring& key, Messenger messenger, const std::wstring& title, DWORD pid = 0,
-                                            bool allowPidFallback = true)
+                                            bool allowPidFallback = true, const std::wstring& appName = {})
 {
     if (!tasks)
         return {};
     const auto snapshot = tasks->Snapshot(true);
-    auto search = [&](DWORD targetPid) -> std::pair<std::wstring, HWND> {
+    auto search = [&](DWORD targetPid, bool useStemFallback) -> std::pair<std::wstring, HWND> {
         std::wstring appTaskKey;
         HWND titleHwnd = nullptr;
         for (const TaskItem& t : snapshot) {
-            if (t.windows.empty() || !SameAppItem(t, tasks->PinFor(t.key), key, messenger, tasks))
+            const PinnedApp pin = tasks->PinFor(t.key);
+            const bool sameApp = useStemFallback ? StemMatchesTaskItem(t, pin, tasks, key, appName) : SameAppItem(t, pin, key, messenger, tasks);
+            if (t.windows.empty() || !sameApp)
                 continue;
             for (HWND h : t.windows) {
                 DWORD winPid = 0;
@@ -196,9 +246,11 @@ std::pair<std::wstring, HWND> FindAppTarget(const TaskModel* tasks, const std::w
         }
         return {appTaskKey, titleHwnd};
     };
-    auto res = search(pid);
+    auto res = search(pid, false);
+    if (res.first.empty() && messenger == Messenger::None)
+        res = search(pid, true);
     if (res.first.empty() && pid != 0 && messenger != Messenger::None && allowPidFallback)
-        res = search(0);
+        res = search(0, false);
     return res;
 }
 
@@ -247,13 +299,13 @@ bool RunNoticeAction(const NoticeActionEnv& env, const Notice& n)
     const Messenger messenger = MessengerOfNotice(n.source, n.app, n.appId);
     const std::wstring foldedAumid = FoldCase(aumid);
     const bool wechatReadingOwnPid = n.pid != 0 && messenger == Messenger::WeChat && env.wechat && env.wechat->ReadingPid(n.pid);
-    const auto exactTarget = n.pid != 0 ? FindAppTarget(env.tasks, foldedAumid, messenger, n.title, n.pid, false) : std::pair<std::wstring, HWND>{};
+    const auto exactTarget = n.pid != 0 ? FindAppTarget(env.tasks, foldedAumid, messenger, n.title, n.pid, false, n.app) : std::pair<std::wstring, HWND>{};
     const std::optional<TrayIcon> trayIcon = TrayIconOf(env.tray, n, exactTarget.first.empty() && !wechatReadingOwnPid);
     const DWORD trayIconPid = trayIcon ? (trayIcon->pid ? trayIcon->pid : tray::RecordPid(trayIcon->recordId)) : 0;
     const bool ownInstance = n.pid != 0 && ((trayIcon && trayIconPid == n.pid) || wechatReadingOwnPid);
     const bool allowPidFallback = !ownInstance;
     const auto [appTaskKey, titleHwnd] = !exactTarget.first.empty() ? exactTarget :
-                                         allowPidFallback           ? FindAppTarget(env.tasks, foldedAumid, messenger, n.title, n.pid, true) :
+                                         allowPidFallback           ? FindAppTarget(env.tasks, foldedAumid, messenger, n.title, n.pid, true, n.app) :
                                                                       exactTarget;
     const bool openSystemCenter = ShouldOpenSystemNotificationCenter(n.source, n.appId.empty() ? aumid : n.appId);
     switch (ChooseNoticeAppRoute({titleHwnd != nullptr, n.source == L"wechat" && (n.title != Tr(L"New message") || !n.body.empty()), trayIcon.has_value(),

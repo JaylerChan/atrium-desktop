@@ -23,6 +23,10 @@
 
 namespace atrium {
 
+namespace notification {
+bool WithdrawNotice(Notice& existing, const Notice& withdrawal);
+} // namespace notification
+
 class Notifications {
 public:
     explicit Notifications(HINSTANCE instance);
@@ -38,6 +42,8 @@ public:
     // (Atrium's setting): the cards still pop up then.
     std::function<bool()> quietIsOurs;
     std::function<void()> onUpdatePopupShown;
+    std::function<void(const Notice&, bool silent)> onNoticePosted;
+    std::function<void(const Notice&)> onNoticeWithdrawn;
 
     bool Post(Notice n, bool silent = false);
     void ClearPreparedUpdate();
@@ -45,7 +51,8 @@ public:
     void ToggleCenter(bool expand = false);
     bool CenterVisible() const { return center_.surface && center_.surface->Visible(); }
     void Clear();
-    void SetOptions(double timeoutSeconds, bool hideBody, const std::wstring& placement, bool notifyFullscreen = false, bool notifyAlways = false);
+    void SetOptions(double timeoutSeconds, bool hideBody, const std::wstring& placement, bool notifyFullscreen = false, bool notifyAlways = false,
+                    bool popupsEnabled = true);
     void SetDoNotDisturb(bool on);
     bool DoNotDisturb() const { return dnd_; }
     // Corner radius (DIP), the bar's; the cards are concentric with it.
@@ -157,6 +164,7 @@ private:
     bool always_ = false;
     bool hideBody_ = false;
     bool notifyFullscreen_ = false;
+    bool popupsEnabled_ = true;
     bool dnd_ = false;
     bool corner_ = false, left_ = false, bottom_ = false; // notifyPlacement: a corner of the main screen
     BarEdge barEdge_ = BarEdge::Bottom;

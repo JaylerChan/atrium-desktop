@@ -99,6 +99,7 @@ struct Settings {
     // The menu bar at the top of the main display (ui/menu_bar.h), as macOS's: light | dark (acrylic) | transparent.
     bool menuBar = false;
     std::wstring menuBarStyle = L"light";
+    int menuBarFontSize = 13; // DIP (10..28); bar height and icons scale proportionally from 13
     std::vector<std::wstring> menuBarItems{std::begin(kMenuBarItems), std::end(kMenuBarItems)}; // shown on its right (kMenuBarItems)
     std::vector<PinnedApp> menuBarApps; // apps kept on the menu bar, left of its entries (max 16)
     std::vector<std::wstring> controlModules{L"stage"}; // the control centre's optional modules, in order (kControlModules)
@@ -124,6 +125,7 @@ struct Settings {
     bool notifyFullscreen = false;   // popups also over full-screen apps (never games)
     bool imeStatus = true;           // the status icon shows the foreground window's input language (issue #56)
     bool imeBubble = true;           // with imeStatus: a change is announced by a bubble rising from the bottom while the bar is hidden
+    bool imeAssistantEnabled = true; // extended IME assistant (cursor themes, caret/cursor symbols, overlay, border, rules)
     bool notifyListener = true;      // Windows notifications as Atrium cards (UserNotificationListener)
     bool notifyFeishu = true;        // Feishu messages as Atrium cards (its own popup, read through UI Automation)
     bool notifyWeChat = true;        // WeChat messages as Atrium cards (its chat list, read through UI Automation)
@@ -154,6 +156,13 @@ struct Settings {
     bool stageCloseButton = true;    // a card in the strip shows a close button (its top right) under the pointer
     bool stageScrollWrap = true;     // scrolling the strip wraps past the last card back to the first
     bool stageNotFullscreen = true;  // the flight layer a pixel short of the screen: not taken for a full-screen app
+    bool stageManualShelve = true;   // manual shelve & multi-window coexistence; false = classic macOS auto-switch
+    bool stageEdgeShelve = true;     // drag to screen edge 3-segment shelve & freeze
+    bool stageGenieEffect = true;    // horizontal Genie suction effect when shelving/unshelving windows
+    int stageFreezeBreathIntervalSec = 30; // auto-breath period in seconds (5..300)
+    int stageFreezeBreathWakeMs = 250;     // auto-breath wake duration in milliseconds (50..2000)
+    bool stageFreezeTrimMemory = false;    // optional working-set trim on freeze
+    std::wstring stageFreezeHotkey = L"Ctrl+Alt+F";
     // Apps Stage Manager leaves alone: their windows are never put away. Defaults cover the
     // screenshot tools whose own overlay/control bar must stay on screen while recording.
     std::vector<std::wstring> stageExcluded = DefaultStageExcluded();
@@ -179,7 +188,114 @@ struct Settings {
     bool remoteVisible = false;      // remote-control apps see Atrium; the glass shows the wallpaper
     bool startOnLogin = true;        // independent of starting/stopping the current session
     std::wstring startupMode = L"run"; // run (HKCU Run entry) | task (Task Scheduler logon task)
+    bool startupElevated = false;    // run Task Scheduler logon task with HighestAvailable privileges
+    bool alwaysRunAsAdmin = true;    // automatically elevate via UAC when started manually un-elevated
     bool autoUpdate = true;          // check GitHub releases on startup and periodically
+    // Floating performance monitor overlay (ui/stats_overlay.h).
+    bool statsOverlay = false;
+    std::wstring statsPlacement = L"floating"; // floating | menubar
+    bool statsClickThrough = true;
+    std::wstring statsGlassMode = L"crystal"; // liquid | crystal | frosted
+    std::wstring statsTheme = L"auto";        // auto | dark | light
+    int statsScale = 150;                     // 100 | 150 | 200 | 250
+    int statsRefreshMs = 1000;                // 500 | 1000 | 2000
+    bool statsShowVram = true;
+    bool statsHotkeys = true;
+    bool statsCustomPos = false;
+    int statsPosX = 0;
+    int statsPosY = 0;
+    // Dual notification mode & Dynamic Island + local CLI translator (ui/dynamic_island.h, ui/translate_popup.h).
+    bool notifyCardsEnabled = true;
+    bool islandEnabled = true;
+    bool islandEmbedMenuBar = true;
+    bool islandHoverExpand = true;
+    bool islandGenieEffect = true;
+    int islandFontSize = 13;
+    int islandPreviewSeconds = 5;
+    bool islandTranslateEnabled = true;
+    std::wstring islandTranslateCli = L"codebuddy"; // codebuddy | claude | codex | agy | grok
+    std::wstring islandTranslateModel = L"(default)";
+    std::wstring islandTranslateEffort = L"low"; // low | medium | high | xhigh | max
+    bool islandTranslatePrewarm = true;
+    std::wstring islandTranslateTarget = L"auto"; // auto | zh-CN | en
+    bool islandClipboardEnabled = true;
+    int islandClipboardMax = 200;
+    int islandClipboardRetentionDays = 7; // 0 | 1 | 7 | 30
+    bool islandFileShelfEnabled = true;
+    int islandFileShelfCleanDays = 0; // 0 | 1 | 7 | 30
+    bool islandAgentEnabled = true;
+    bool islandMailEnabled = false;
+    std::wstring islandMailProxy;
+    bool islandScreenshotEnabled = true;
+    std::wstring islandOffWorkTime = L"18:00";
+
+    // QuickDrop (shell/quick_drop_service.h): LocalSend v2 discovery + HTTPS endpoint on 53317.
+    // The alias is what other devices see; empty means the computer name.
+    bool quickDropEnabled = true;
+    std::wstring quickDropAlias;
+    bool quickDropAutoAccept = false;
+
+    // Window enhancement (migrated convenient_window_free features)
+    bool cwEnabled = true;
+    bool cwEdgeHideEnabled = true;
+    bool cwEdgeHideLeft = true;
+    bool cwEdgeHideRight = true;
+    bool cwEdgeHideTop = true;
+    bool cwEdgeHideBottom = false;
+    bool cwEdgeHideShowHint = true;
+    int cwEdgeHideSpeedMs = 180;
+    std::wstring cwEdgeHideHotkey = L"Ctrl+Alt+H";
+    std::wstring cwEdgeHideRestoreAllHotkey = L"Ctrl+Alt+Shift+H";
+    std::wstring cwEdgeHideExclusions = L"explorer.exe;SearchHost.exe;ShellExperienceHost.exe";
+
+    bool cwHotCornersEnabled = true;
+    bool cwHotCornersShowHint = true;
+    int cwHotCornersDelayMs = 150;
+    int cwHotCornersSizePx = 18;
+    std::wstring cwHotCornersToggleHotkey = L"Ctrl+Alt+C";
+
+    bool cwGesturesEnabled = true;
+    std::wstring cwGesturesButton = L"right";
+    bool cwGesturesShowTrail = true;
+    std::wstring cwGesturesToggleHotkey = L"Ctrl+Alt+G";
+    std::wstring cwGesturesExclusions;
+
+    bool cwLayoutsEnabled = true;
+    std::wstring cwLayoutsSaveHotkey = L"Ctrl+Alt+S";
+    std::wstring cwLayoutsRestoreLastHotkey = L"Ctrl+Alt+R";
+
+    bool cwAltDragEnabled = true;
+    std::wstring cwAltDragModifier = L"alt";
+    std::wstring cwAltDragExclusions;
+
+    bool cwPinTopEnabled = true;
+    bool cwPinTopShowBadge = true;
+    std::wstring cwPinTopHotkey = L"Ctrl+Alt+P";
+
+    bool cwPinWheelOpacity = true;
+    std::wstring cwScreenshotHotkey = L"Alt+Shift+A";
+    std::wstring cwQuickPinHotkey = L"Alt+Shift+D";
+    std::wstring cwQuickOcrHotkey = L"Alt+Shift+O";
+    std::wstring cwQuickTranslateHotkey = L"Alt+Shift+T";
+    bool cwQuickOcrAutoTranslate = false;
+    bool cwSnapZonesEnabled = true;
+    bool cwSuppressSystemSnap = true;
+    int cwSnapZonesGapPx = 8;
+    std::wstring cwSnapZonesActiveLayoutId = L"preset-3col";
+
+    // Native Memory Cleaner (MemCleanLite port)
+    bool memCleanEnabled = true;
+    bool memCleanAutoEnabled = true;
+    int memCleanThresholdPercent = 75;
+    int memCleanIntervalMinutes = 10;
+    int memCleanCooldownSeconds = 90;
+    bool memCleanPauseInGame = false;
+    bool memCleanOnGameExit = true;
+    bool memCleanShowNotification = true;
+    std::wstring memCleanProtectedProcesses = L"WeChat.exe, QQ.exe, Feishu.exe, DingTalk.exe, Explorer.exe";
+    std::wstring memCleanExtraGameProcesses;
+    std::wstring memCleanHotkey = L"Ctrl+Alt+M";
+
     // Pinned apps; nullopt = never saved yet (first run imports the Windows pins).
     std::optional<std::vector<PinnedApp>> pins;
 

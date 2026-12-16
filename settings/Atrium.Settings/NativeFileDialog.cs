@@ -9,6 +9,11 @@ internal enum NativeFileDialogPreset
     Program,
     Files,
     Folder,
+    Zip,
+    Image,
+    Wallpaper,
+    Audio,
+    Csv,
 }
 
 [Flags]
@@ -51,6 +56,23 @@ internal static class NativeFileDialog
             | NativeFileDialogOptions.ForceFileSystem
             | NativeFileDialogOptions.PathMustExist
             | NativeFileDialogOptions.NoChangeDir,
+        NativeFileDialogPreset.Zip => NativeFileDialogOptions.ForceFileSystem
+            | NativeFileDialogOptions.FileMustExist
+            | NativeFileDialogOptions.NoChangeDir,
+        NativeFileDialogPreset.Image => NativeFileDialogOptions.ForceFileSystem
+            | NativeFileDialogOptions.FileMustExist
+            | NativeFileDialogOptions.NoChangeDir,
+        NativeFileDialogPreset.Wallpaper => NativeFileDialogOptions.ForceFileSystem
+            | NativeFileDialogOptions.FileMustExist
+            | NativeFileDialogOptions.PathMustExist
+            | NativeFileDialogOptions.NoChangeDir,
+        NativeFileDialogPreset.Audio => NativeFileDialogOptions.ForceFileSystem
+            | NativeFileDialogOptions.FileMustExist
+            | NativeFileDialogOptions.AllowMultiselect
+            | NativeFileDialogOptions.NoChangeDir,
+        NativeFileDialogPreset.Csv => NativeFileDialogOptions.ForceFileSystem
+            | NativeFileDialogOptions.FileMustExist
+            | NativeFileDialogOptions.NoChangeDir,
         _ => throw new ArgumentOutOfRangeException(nameof(preset), preset, null),
     };
 
@@ -59,6 +81,11 @@ internal static class NativeFileDialog
         NativeFileDialogPreset.Program => [(string.IsNullOrWhiteSpace(filterLabel) ? "Apps" : filterLabel, "*.exe;*.lnk")],
         NativeFileDialogPreset.Files => [(string.IsNullOrWhiteSpace(filterLabel) ? "Files" : filterLabel, "*.*")],
         NativeFileDialogPreset.Folder => [],
+        NativeFileDialogPreset.Zip => [(string.IsNullOrWhiteSpace(filterLabel) ? "ZIP Archives" : filterLabel, "*.zip")],
+        NativeFileDialogPreset.Image => [(string.IsNullOrWhiteSpace(filterLabel) ? "Images" : filterLabel, "*.png;*.ico;*.bmp;*.jpg;*.jpeg")],
+        NativeFileDialogPreset.Wallpaper => [(string.IsNullOrWhiteSpace(filterLabel) ? "Web wallpaper" : filterLabel, "project.json;*.html;*.htm")],
+        NativeFileDialogPreset.Audio => [(string.IsNullOrWhiteSpace(filterLabel) ? "Audio files" : filterLabel, "*.mp3;*.ogg;*.flac;*.wav;*.m4a;*.aac;*.opus")],
+        NativeFileDialogPreset.Csv => [(string.IsNullOrWhiteSpace(filterLabel) ? "CSV files" : filterLabel, "*.csv")],
         _ => throw new ArgumentOutOfRangeException(nameof(preset), preset, null),
     };
 
@@ -74,14 +101,46 @@ internal static class NativeFileDialog
         ShowDialog(ownerHwnd, NativeFileDialogPreset.Files, filterLabel, onError);
 
     [SupportedOSPlatform("windows")]
-    internal static string? PickFolder(IntPtr ownerHwnd, Action<Exception>? onError = null)
+    internal static string? PickFolder(IntPtr ownerHwnd, Action<Exception>? onError = null, string? initialFolder = null)
     {
-        string[] paths = ShowDialog(ownerHwnd, NativeFileDialogPreset.Folder, null, onError);
+        string[] paths = ShowDialog(ownerHwnd, NativeFileDialogPreset.Folder, null, onError, initialFolder);
         return paths.Length > 0 ? paths[0] : null;
     }
 
     [SupportedOSPlatform("windows")]
-    private static string[] ShowDialog(IntPtr ownerHwnd, NativeFileDialogPreset preset, string? filterLabel, Action<Exception>? onError)
+    internal static string? PickWallpaperFile(IntPtr ownerHwnd, string? filterLabel = null, string? initialFolder = null, Action<Exception>? onError = null)
+    {
+        string[] paths = ShowDialog(ownerHwnd, NativeFileDialogPreset.Wallpaper, filterLabel, onError, initialFolder);
+        return paths.Length > 0 ? paths[0] : null;
+    }
+
+    [SupportedOSPlatform("windows")]
+    internal static string[] PickAudioFiles(IntPtr ownerHwnd, string? filterLabel = null, string? initialFolder = null, Action<Exception>? onError = null) =>
+        ShowDialog(ownerHwnd, NativeFileDialogPreset.Audio, filterLabel, onError, initialFolder);
+
+    [SupportedOSPlatform("windows")]
+    internal static string? PickZip(IntPtr ownerHwnd, string? filterLabel = null, Action<Exception>? onError = null)
+    {
+        string[] paths = ShowDialog(ownerHwnd, NativeFileDialogPreset.Zip, filterLabel, onError);
+        return paths.Length > 0 ? paths[0] : null;
+    }
+
+    [SupportedOSPlatform("windows")]
+    internal static string? PickImage(IntPtr ownerHwnd, string? filterLabel = null, Action<Exception>? onError = null)
+    {
+        string[] paths = ShowDialog(ownerHwnd, NativeFileDialogPreset.Image, filterLabel, onError);
+        return paths.Length > 0 ? paths[0] : null;
+    }
+
+    [SupportedOSPlatform("windows")]
+    internal static string? PickCsv(IntPtr ownerHwnd, string? filterLabel = null, Action<Exception>? onError = null)
+    {
+        string[] paths = ShowDialog(ownerHwnd, NativeFileDialogPreset.Csv, filterLabel, onError);
+        return paths.Length > 0 ? paths[0] : null;
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static string[] ShowDialog(IntPtr ownerHwnd, NativeFileDialogPreset preset, string? filterLabel, Action<Exception>? onError, string? initialFolder = null)
     {
         if (Interlocked.CompareExchange(ref _dialogOpen, 1, 0) != 0)
             return [];
@@ -97,7 +156,7 @@ internal static class NativeFileDialog
 
             try
             {
-                return RunDialog(ownerHwnd, preset, filterLabel, onError);
+                return RunDialog(ownerHwnd, preset, filterLabel, onError, initialFolder);
             }
             catch (COMException ex) when (IsCancelledHResult(ex.HResult))
             {
@@ -120,7 +179,7 @@ internal static class NativeFileDialog
     }
 
     [SupportedOSPlatform("windows")]
-    private static string[] RunDialog(IntPtr ownerHwnd, NativeFileDialogPreset preset, string? filterLabel, Action<Exception>? onError)
+    private static string[] RunDialog(IntPtr ownerHwnd, NativeFileDialogPreset preset, string? filterLabel, Action<Exception>? onError, string? initialFolder)
     {
         var iid = typeof(IFileOpenDialog).GUID;
         int hr = CoCreateInstance(ClsidFileOpenDialog, IntPtr.Zero, ClsctxInprocServer, iid, out var dialog);
@@ -137,6 +196,22 @@ internal static class NativeFileDialog
             {
                 ReportHResult(hr, onError);
                 return [];
+            }
+
+            if (!string.IsNullOrWhiteSpace(initialFolder) && Directory.Exists(initialFolder))
+            {
+                int folderHr = SHCreateItemFromParsingName(initialFolder, IntPtr.Zero, typeof(IShellItem).GUID, out var folderItem);
+                if (folderHr >= 0 && folderItem != null)
+                {
+                    try
+                    {
+                        _ = dialog.SetFolder(folderItem);
+                    }
+                    finally
+                    {
+                        Marshal.FinalReleaseComObject(folderItem);
+                    }
+                }
             }
 
             var filters = FiltersFor(preset, filterLabel);
@@ -284,6 +359,13 @@ internal static class NativeFileDialog
         uint dwClsContext,
         in Guid riid,
         [MarshalAs(UnmanagedType.Interface)] out IFileOpenDialog? ppv);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHCreateItemFromParsingName(
+        [MarshalAs(UnmanagedType.LPWStr)] string pszPath,
+        IntPtr pbc,
+        in Guid riid,
+        [MarshalAs(UnmanagedType.Interface)] out IShellItem? ppv);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private readonly struct FilterSpec(string name, string spec)

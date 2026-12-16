@@ -90,12 +90,25 @@ try {
     }
     New-Item -ItemType Directory -Force $dist | Out-Null
     Copy-Item (Join-Path $root "locales") $dist -Recurse
+    $imeAssetsSrc = Join-Path $root "assets/ime"
+    if (Test-Path -LiteralPath $imeAssetsSrc) {
+        $imeAssetsDst = Join-Path $dist "Assets/ime"
+        New-Item -ItemType Directory -Force $imeAssetsDst | Out-Null
+        Copy-Item (Join-Path $imeAssetsSrc "*") $imeAssetsDst -Recurse -Force
+    }
     $developmentBuild = $Development.IsPresent.ToString().ToLowerInvariant()
     dotnet publish settings/Atrium.Settings/Atrium.Settings.csproj -c $Configuration -p:AtriumDevelopment=$developmentBuild -o (Join-Path $dist "Settings")
     if ($LASTEXITCODE) { throw "settings publish failed" }
 
     $exe = if ($Ninja) { Join-Path $buildDirectory 'Atrium.exe' } else { Join-Path "$buildDirectory/$Configuration" 'Atrium.exe' }
     Copy-Item $exe $dist
+    Copy-Item (Join-Path (Split-Path $exe -Parent) "Atrium.Wallpaper.exe") $dist
+    $ocrSrc = Join-Path (Split-Path $exe -Parent) 'ocr'
+    if (Test-Path -LiteralPath $ocrSrc) {
+        $ocrDst = Join-Path $dist 'ocr'
+        New-Item -ItemType Directory -Force $ocrDst | Out-Null
+        Copy-Item (Join-Path $ocrSrc '*') $ocrDst -Recurse -Force
+    }
     if ($Development) {
         Set-Content -LiteralPath (Join-Path $dist 'development.txt') -Value 'Development distribution: does not register or change Windows startup.'
     }

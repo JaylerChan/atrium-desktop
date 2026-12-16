@@ -25,20 +25,20 @@ public sealed partial class MainWindow
     private ModuleScene? _startScene, _trayScene, _imeScene, _statusScene, _clockScene;
     private bool _scenesPaused; // the scenes stand still: nothing of theirs is on screen
 
-    private ModuleScene? SceneFor(int page) => page switch
+    private ModuleScene? SceneFor(SettingsPageId page) => page switch
     {
-        10 => _startScene ??= new StartScene(this),
-        11 => _trayScene ??= new TrayScene(this),
-        12 => _statusScene ??= new StatusScene(this),
-        13 => _clockScene ??= new ClockScene(this),
-        14 => _imeScene ??= new ImeScene(this),
+        SettingsPageId.StartMenu => _startScene ??= new StartScene(this),
+        SettingsPageId.Tray => _trayScene ??= new TrayScene(this),
+        SettingsPageId.StatusBar => _statusScene ??= new StatusScene(this),
+        SettingsPageId.Clock => _clockScene ??= new ClockScene(this),
+        SettingsPageId.InputMethod => _imeScene ??= new ImeScene(this),
         _ => ExtrasScene(page),
     };
 
     private IEnumerable<ModuleScene> Scenes() => WithExtras([_startScene, _trayScene, _imeScene, _statusScene, _clockScene]);
 
     // A page was opened: its scene comes in (the popup pops out of its entry), the others rest.
-    private void EnterModulePage(int page)
+    private void EnterModulePage(SettingsPageId page)
     {
         var scene = SceneFor(page);
         foreach (var other in Scenes()) if (other != scene) other.Leave();
@@ -72,7 +72,7 @@ public sealed partial class MainWindow
     }
 
     // The settings or the picture changed.
-    private void ShowModulePreview(int page) => SceneFor(page)?.Refresh();
+    private void ShowModulePreview(SettingsPageId page) => SceneFor(page)?.Refresh();
 
     private void OnModuleStageSizeChanged(object sender, SizeChangedEventArgs e)
     {

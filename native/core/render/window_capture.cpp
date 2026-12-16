@@ -3,6 +3,7 @@
 #include <d3d11_4.h>
 #include <dwmapi.h>
 #include <dxgi.h>
+#include <dxgi1_3.h>
 #include <roapi.h>
 #include <windows.foundation.h>
 #include <windows.graphics.capture.h>
@@ -117,12 +118,26 @@ bool ComputeWindowCrop(HWND window, int maxW, int maxH, int& x, int& y, int& w, 
 
 WindowFrameCapturer::~WindowFrameCapturer() { ResetDevice(); }
 
-void WindowFrameCapturer::ResetDevice()
+void WindowFrameCapturer::ReleaseStagingAndTrim()
 {
     staging_.Reset();
     stagingW_ = 0;
     stagingH_ = 0;
     stagingFormat_ = DXGI_FORMAT_UNKNOWN;
+    if (d3dContext_) {
+        d3dContext_->ClearState();
+        d3dContext_->Flush();
+    }
+    if (d3dDevice_) {
+        ComPtr<IDXGIDevice3> dxgi3;
+        if (SUCCEEDED(d3dDevice_.As(&dxgi3)) && dxgi3)
+            dxgi3->Trim();
+    }
+}
+
+void WindowFrameCapturer::ResetDevice()
+{
+    ReleaseStagingAndTrim();
     wgdDevice_.Reset();
     d3dContext_.Reset();
     d3dDevice_.Reset();

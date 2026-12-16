@@ -22,6 +22,7 @@
 
 #include "bar_edge.h"
 #include "motion.h"
+#include "shell/process_freezer.h"
 #include "shell/task_model.h"
 #include "ui/stage_displays.h"
 #include "ui/stage_merge.h"
@@ -67,6 +68,7 @@ public:
     void LoadState(const StageDisplaySavedState& state);
     StageDisplaySavedState ExportState() const;
     void ReleaseWindow(HWND window);
+    void PrepareExternalActivate(HWND window);
     std::function<void()> onStateChanged;
     std::function<void(HWND)> onWindowClaimed;
 
@@ -93,12 +95,21 @@ public:
     void Minimized(HWND window);
     // A window dragged onto a group in the strip joins it (stageDragMerge).
     void SetDragMerge(bool on);
+    void SetManualShelve(bool on);
+    void SetEdgeShelve(bool on);
+    void SetGenieEffect(bool on) { genieEffect_ = on; }
+    void SetFreezer(ProcessFreezer* freezer) { freezer_ = freezer; }
+    std::function<bool()> isSnapZonesActive;
+    RECT VisibleStripRect() const { return (enabled_ && shown_ && surface_.Visible() && !entries_.empty()) ? rect_ : RECT{}; }
+    void InvalidateStrip() { surface_.Invalidate(); }
     void SetAvoid(bool on) { avoid_ = on; } // stageAvoid: a window taking the stage over the strip moves beside it
     void SetCloseButton(bool on); // stageCloseButton: a card under the pointer shows a cross that closes its windows
     void SetScrollWrap(bool on);  // stageScrollWrap: scrolling the strip wraps past the last card back to the first
     void SetNotFullscreen(bool on) { notFullscreen_ = on; } // stageNotFullscreen: the flight layer a pixel short (Launch)
     // A window coming back from the strip will fill this monitor (maximized): the bar may go at once.
     std::function<void(HMONITOR)> onCoverSoon;
+    std::function<void(bool)> onEdgeShelveHover;
+    bool IsEdgeShelveActive() const { return edgeShelveZone_ != EdgeShelveZone::None; }
     void MoveSize(HWND window, bool start) { start ? BeginDrag(window) : FinishDrag(window); } // EVENT_SYSTEM_MOVESIZESTART/END
     void SetMonitor(HMONITOR monitor, bool refresh = false);
     // The task model changed (every group, also those the bar does not show).
@@ -116,6 +127,8 @@ private:
         ULONGLONG since = 0;
         bool down = true; // minimized (it waits for its picture first)
         RECT frame{};     // where it was on the screen, px (it comes back there)
+        RECT restoreFrame{}; // original pre-drag rect to restore on unpark
+        bool hasRestoreFrame = false;
     };
     struct Picture {
         std::shared_ptr<const WindowPicture> picture;
@@ -131,7 +144,7 @@ private:
         float scale = 0;
     };
     struct Action {
-        enum class Kind { MoveBeside, Activate, ShowQuietly } kind = Kind::MoveBeside;
+        enum class Kind { MoveBeside, RestoreNormalRect, Activate, ShowQuietly } kind = Kind::MoveBeside;
         HWND window = nullptr;
         RECT frame{}, zone{}, workArea{};
         bool onRight = false;
@@ -165,15 +178,26 @@ private:
         float y = 0, vy = 0, targetY = 0;
         float appear = 0, va = 0, targetAppear = 1;
         D2D1_POINT_2F closeAt{-1e6f, -1e6f}; // its close button, content DIP, as last painted
+        D2D1_POINT_2F freezeAt{-1e6f, -1e6f}; // freeze/thaw toggle button, content DIP
+        D2D1_POINT_2F breathAt{-1e6f, -1e6f}; // auto-breath toggle button, content DIP
     };
+    struct SnowParticle {
+        float x = 0, y = 0, vx = 0, vy = 0, radius = 1.8f, alpha = 0.7f, phase = 0;
+    };
+    struct PendingFreeze {
+        ULONGLONG queuedAt = 0;
+        bool autoBreath = false;
+        std::vector<HWND> groupWindows;
+    };
+    enum class CardBtnKind { None = 0, Close = 1, Freeze = 2, Breath = 3 };
 
     static constexpr UINT_PTR kWatchTimer = 0x5C01, kDownTimer = 0x5C02, kRaiseTimer = 0x5C03, kHideTimer = 0x5C04, kFlightTimer = 0x5C05;
     static constexpr UINT kWatchActiveMs = 30, kWatchIdleMs = 250, kDownMs = 700, kRaiseMs = 220;
     static constexpr ULONGLONG kPendingMs = 1200, kFreshMs = 4000, kSettleMs = 2000;
     static constexpr double kFlightMs = 400;
     static constexpr float kBoxW = 172, kBoxH = 112, kTilt = 22, kPictureScale = 1.25f, kPictureRadius = 8, kIcon = 34;
-    static constexpr int kLargeOld = 1440, kLargeMax = 4096;
-    static constexpr size_t kLargeKept = 4, kStack = 3;
+    static constexpr int kLargeOld = 1024, kLargeMax = 1920;
+    static constexpr size_t kLargeKept = 2, kStack = 3;
 
     static bool Transient(HWND h);
     static void SetTransitions(HWND h, bool on);
@@ -187,19 +211,24 @@ private:
     void StepDrag(POINT screen);
     void FinishDrag(HWND window);
     void CancelDrag();
-    // The cards' close buttons (stage_paint.cpp / stage_manager.cpp): painted at `corner` (the front picture's top right, the
-    // card's own coordinates) and kept for the pointer at `at` (where it shows); the pointer's messages.
+    EdgeShelveZone EdgeDropZoneAt(POINT screen) const;
+    void SetEdgeShelveZone(EdgeShelveZone next);
+    void ProcessPendingFreezes(ULONGLONG now);
+    // The cards' action buttons (stage_paint.cpp / stage_manager.cpp): Close, Freeze, Breath.
     void PaintClose(Canvas& c, Entry& e, int index, D2D1_POINT_2F corner, D2D1_POINT_2F at, float shown);
-    int CloseAt(POINT pt) const;
+    std::pair<int, CardBtnKind> CardButtonAt(POINT pt) const;
     bool CloseInput(UINT m, POINT pt);
     void CloseEntry(int index);
+    void ToggleEntryFreeze(int index);
+    void ToggleEntryBreath(int index);
+    void PaintEdgeShelveEffect(Canvas& c);
     void BuildTaskItems(const std::vector<TaskItem>& items, HWND root);
     void UpdateIconVersions(const std::vector<TaskItem>& items);
     void ReleaseExcludedUpWindows();
     void Stage(const Set& keys, bool add, HWND front, bool activate, const std::unordered_map<HWND, Pose>* fly = nullptr);
     void ParkReplacedWindows(const Set& keys, Set& left, Set& others);
     void RemoveKeysFromRecent(const Set& keys);
-    void Park(HWND window, const std::wstring& key);
+    void Park(HWND window, const std::wstring& key, const RECT* restoreFrame = nullptr);
     void Unpark(const Set& keys, HWND front, bool activate, const std::unordered_map<HWND, Pose>* fly = nullptr, bool moveBeside = true);
     void Pick(const Set& keys, bool add, HWND front = nullptr);
     void PictureTaken();       // WM_STAGE_PICTURE
@@ -317,8 +346,16 @@ private:
     WindowSnapshots snapshots_;
     winrt::com_ptr<IVirtualDesktopManager> desktops_; // the strip shows the current virtual desktop's windows
     bool enabled_ = false, onRight_ = false, autoHide_ = false, minimizeToStrip_ = false, dragMerge_ = true, closeButton_ = true, scrollWrap_ = true,
-         avoid_ = true, notFullscreen_ = true;
-    int closeHot_ = -1, closePressed_ = -1; // the card whose close button is under the pointer, pressed
+         avoid_ = true, notFullscreen_ = true, manualShelve_ = true, edgeShelve_ = true, genieEffect_ = true;
+    ProcessFreezer* freezer_ = nullptr;
+    int cardBtnHotIdx_ = -1, cardBtnPressedIdx_ = -1;
+    CardBtnKind cardBtnHotKind_ = CardBtnKind::None, cardBtnPressedKind_ = CardBtnKind::None;
+    EdgeShelveZone edgeShelveZone_ = EdgeShelveZone::None;
+    EdgeShelveZone lastPaintedEdgeZone_ = EdgeShelveZone::None;
+    float edgeGlowAlpha_ = 0.f;
+    double edgeAnimLastMs_ = 0.0;
+    std::vector<SnowParticle> snowParticles_;
+    std::unordered_map<HWND, PendingFreeze> pendingFreezes_;
     BarEdge barEdge_ = BarEdge::Bottom;
     std::unordered_map<HWND, RECT> up_; // the stage's windows up on this screen at the last look, and where (px)
     std::unordered_map<HWND, ULONGLONG> restoring_; // unparked without a picture, waiting to finish restoring

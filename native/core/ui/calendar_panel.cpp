@@ -79,16 +79,19 @@ void CalendarPanel::ShowMonth(int y, int m, int direction)
 
 D2D1_SIZE_F CalendarPanel::Size() const { return D2D1::SizeF(kW, kMonthH + kWeekH + 6 * kCellH + 8 + kFooter + kGap + barH_); }
 
-void CalendarPanel::Place()
+void CalendarPanel::Place(bool activate)
 {
     RECT r = PopupRect(bar_, Size(), PopupAlign::Right);
-    if (surface_.Visible())
+    if (surface_.Visible()) {
         surface_.Move(r); // pops out of its entry on the bar
-    else
-        surface_.Show(r, true, PopupOrigin(bar_, r, anchor_));
+        if (activate)
+            SetForegroundWindow(surface_.Hwnd());
+    } else {
+        surface_.Show(r, activate, PopupOrigin(bar_, r, anchor_));
+    }
 }
 
-void CalendarPanel::Open(RECT anchor, RECT bar)
+void CalendarPanel::Open(RECT anchor, RECT bar, bool activate)
 {
     anchor_ = anchor;
     bar_ = bar;
@@ -97,7 +100,7 @@ void CalendarPanel::Open(RECT anchor, RECT bar)
     hoverAnim_.clear();
     GetLocalTime(&selected_);
     ShowMonth(selected_.wYear, selected_.wMonth, 0);
-    Place();
+    Place(activate);
     SetTimer(surface_.Hwnd(), kTickTimer, 1000, nullptr);
     Log(L"calendar: opened");
 }

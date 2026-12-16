@@ -15,10 +15,12 @@
 #include "settings.h"
 #include "settings_server.h"
 #include "shell/app_registration.h"
+#include "shell/process_integrity.h"
 #include "shell/system_chrome.h"
 #include "shell/task_model.h"
 #include "shell/tray_model.h"
 #include "shell/update_checker.h"
+#include "win32_path.h"
 
 #include <windows.h>
 #include <dbt.h>
@@ -65,6 +67,62 @@ void CreateHostWindow(HINSTANCE instance)
     ChangeWindowMessageFilterEx(g_app.host, g_app.taskbarCreated, MSGFLT_ALLOW, nullptr);
 }
 
+std::wstring BuildElevatedForwardArgs(const std::vector<std::wstring>& args)
+{
+    std::wstring out;
+    for (size_t i = 1; i < args.size(); ++i) {
+        if (!out.empty())
+            out += L' ';
+        const std::wstring& a = args[i];
+        const bool needQuote = a.empty() || a.find_first_of(L" \t\"") != std::wstring::npos;
+        if (!needQuote) {
+            out += a;
+            continue;
+        }
+        out += L'"';
+        for (wchar_t ch : a) {
+            if (ch == L'"')
+                out += L"\\\"";
+            else
+                out += ch;
+        }
+        out += L'"';
+    }
+    if (!out.empty())
+        out += L' ';
+    out += L"--elevate-attempt";
+    return out;
+}
+
+bool TrySelfElevateOnManualStart(const CoreLaunchOptions& launch, const std::vector<std::wstring>& args)
+{
+    if (IsDevelopmentBuild() || launch.noElevate || launch.elevateAttempt || IsElevatedProcess())
+        return false;
+    const std::wstring selfExe = ModulePath();
+    if (selfExe.empty())
+        return false;
+    if (!launch.replace) {
+        const HWND existing = FindWindowW(kHostClass, nullptr);
+        if (existing && SameExecutableWindow(existing, selfExe))
+            return false;
+    }
+    const Settings early = LoadSettings();
+    if (!early.alwaysRunAsAdmin)
+        return false;
+
+    const std::wstring params = BuildElevatedForwardArgs(args);
+    SHELLEXECUTEINFOW sei{sizeof(sei)};
+    sei.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+    sei.lpVerb = L"runas";
+    sei.lpFile = selfExe.c_str();
+    sei.lpParameters = params.c_str();
+    sei.nShow = SW_SHOWNORMAL;
+    if (ShellExecuteExW(&sei))
+        return true;
+    Log(L"core: administrator self-elevation declined (%lu); continuing with standard privileges", GetLastError());
+    return false;
+}
+
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
@@ -82,6 +140,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     g_app.readyEvent = launch.readyEvent;
     if (const std::optional<int> code = HandleLaunchCommand(launch, instance))
         return *code;
+    if (TrySelfElevateOnManualStart(launch, args))
+        return 0;
     int instanceExit = 0;
     HANDLE mutex = AcquireInstanceMutex(instanceExit, launch.replace);
     if (!mutex)

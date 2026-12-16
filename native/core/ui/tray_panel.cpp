@@ -419,6 +419,8 @@ void TrayPanel::Activate(const std::wstring& id, bool right)
 
 void TrayPanel::ActivateIcon(const TrayIcon& selected, RECT cell, bool right)
 {
+    if (onBeforeActivate)
+        onBeforeActivate(selected);
     if (!surface_.Visible())
         previous_ = GetForegroundWindow(); // from the menu bar: focus comes back to the app in front
     POINT at{};

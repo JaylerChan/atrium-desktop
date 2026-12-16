@@ -48,6 +48,7 @@ public sealed partial class MainWindow
 {
     private readonly ObservableCollection<MenuBarAppVm> _menuBarApps = [];
     private static readonly string[] MenuBarLeftButtons = ["settings", "files"]; // after Atrium, at the left
+    private bool _syncingMenuBarFont;
 
     // The page's and the inspector's controls are the user controls'; their events come here.
     private void InitMenuBarPage()
@@ -58,6 +59,10 @@ public sealed partial class MainWindow
         SideMenuBar.MenuBarSwitch.Toggled += OnMenuBarToggled;
         foreach (var style in new[] { SideMenuBar.MenuBarLight, SideMenuBar.MenuBarDark, SideMenuBar.MenuBarTransparent, SideMenuBar.MenuBarSystem })
             style.Checked += OnMenuBarStyleChecked;
+        foreach (var preset in new[] { SideMenuBar.MenuBarFont13, SideMenuBar.MenuBarFont15, SideMenuBar.MenuBarFont17, SideMenuBar.MenuBarFont20 })
+            preset.Checked += OnMenuBarFontPresetChecked;
+        SideMenuBar.MenuBarFontSizeBox.ValueChanged += OnMenuBarFontSizeBoxChanged;
+        SideMenuBar.MenuBarFontSizeBox.LostFocus += OnMenuBarFontSizeBoxLostFocus;
         foreach (var tile in SideMenuBar.MenuBarItemTiles.Children.OfType<ToggleTile>())
             tile.Toggled += OnMenuBarItemToggled;
     }
@@ -83,6 +88,7 @@ public sealed partial class MainWindow
             "system" => SideMenuBar.MenuBarSystem,
             _ => SideMenuBar.MenuBarLight,
         }).IsChecked = true;
+        SyncMenuBarFontControls(CurrentSettings.MenuBarFontSize);
         foreach (var child in SideMenuBar.MenuBarItemTiles.Children)
             if (child is ToggleTile { Tag: string id } tile) tile.IsOn = CurrentSettings.MenuBarItems.Contains(id);
         RefreshMenuBarPreview();
@@ -175,6 +181,63 @@ public sealed partial class MainWindow
         RefreshMenuBarPreview();
     }
 
+    private void SyncMenuBarFontControls(int size)
+    {
+        int normalized = BarSettings.NormalizeMenuBarFontSize(size);
+        _syncingMenuBarFont = true;
+        try
+        {
+            SideMenuBar.MenuBarFontSizeBox.Value = normalized;
+            if (normalized is 13 or 15 or 17 or 20)
+            {
+                (normalized switch
+                {
+                    13 => SideMenuBar.MenuBarFont13,
+                    15 => SideMenuBar.MenuBarFont15,
+                    17 => SideMenuBar.MenuBarFont17,
+                    _ => SideMenuBar.MenuBarFont20,
+                }).IsChecked = true;
+            }
+            else
+            {
+                SideMenuBar.MenuBarFontTrack.ClearSelection();
+            }
+        }
+        finally
+        {
+            _syncingMenuBarFont = false;
+        }
+    }
+
+    private void ApplyMenuBarFontSize(int size)
+    {
+        int clamped = BarSettings.NormalizeMenuBarFontSize(size);
+        if (CurrentSettings.MenuBarFontSize != clamped)
+            Set(x => x.MenuBarFontSize = clamped);
+        SyncMenuBarFontControls(clamped);
+        RefreshMenuBarPreview();
+    }
+
+    private void OnMenuBarFontPresetChecked(object s, RoutedEventArgs e)
+    {
+        if (_loading || _syncingMenuBarFont) return;
+        if (s is RadioButton { Tag: string tag } && int.TryParse(tag, out int size))
+            ApplyMenuBarFontSize(size);
+    }
+
+    private void OnMenuBarFontSizeBoxChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (_loading || _syncingMenuBarFont || double.IsNaN(args.NewValue) || !double.IsFinite(args.NewValue)) return;
+        int clamped = BarSettings.NormalizeMenuBarFontSize((int)Math.Round(args.NewValue, MidpointRounding.AwayFromZero));
+        ApplyMenuBarFontSize(clamped);
+    }
+
+    private void OnMenuBarFontSizeBoxLostFocus(object sender, RoutedEventArgs e)
+    {
+        if (double.IsNaN(SideMenuBar.MenuBarFontSizeBox.Value) || !double.IsFinite(SideMenuBar.MenuBarFontSizeBox.Value))
+            SyncMenuBarFontControls(CurrentSettings.MenuBarFontSize);
+    }
+
     // On: the entry joins at its own place (the order is the menu bar's, not the order of the clicks).
     private void OnMenuBarItemToggled(object s, RoutedEventArgs e)
     {
@@ -207,7 +270,13 @@ public sealed partial class MainWindow
             _ => Colors.Transparent,
         });
         var brush = new SolidColorBrush(ink);
-        TextBlock Label(string text) => new() { Text = text, FontSize = 13, Foreground = brush, VerticalAlignment = VerticalAlignment.Center };
+        double fontSize = BarSettings.NormalizeMenuBarFontSize(CurrentSettings.MenuBarFontSize);
+        double k = fontSize / 13.0;
+        MainMenuBar.MenuBarPreviewStrip.Height = Math.Round(34 * k);
+        MainMenuBar.MenuBarPreviewStrip.Padding = new Thickness(Math.Round(22 * k), 0, Math.Round(22 * k), 0);
+        MainMenuBar.MenuBarPreviewLeft.Spacing = Math.Round(18 * k);
+        MainMenuBar.MenuBarPreviewRight.Spacing = Math.Round(16 * k);
+        TextBlock Label(string text) => new() { Text = text, FontSize = fontSize, Foreground = brush, VerticalAlignment = VerticalAlignment.Center };
         MainMenuBar.MenuBarPreviewLeft.Children.Clear();
         if (CurrentSettings.MenuBarItems.Contains("atrium"))
         {
@@ -219,10 +288,19 @@ public sealed partial class MainWindow
             MainMenuBar.MenuBarPreviewLeft.Children.Add(Label(Loc.T(id == "settings" ? "Settings" : "Files")));
         MainMenuBar.MenuBarPreviewRight.Children.Clear();
         foreach (var vm in _menuBarApps.Where(v => v.Icon != null)) // the kept apps, left of the entries
-            MainMenuBar.MenuBarPreviewRight.Children.Add(new Image { Source = vm.Icon, Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center });
-        // The entries drawn as the menu bar draws them (MenuBar::PaintEntry), at its sizes.
+            MainMenuBar.MenuBarPreviewRight.Children.Add(new Image { Source = vm.Icon, Width = 14 * k, Height = 14 * k, VerticalAlignment = VerticalAlignment.Center });
+        if (CurrentSettings.StatsOverlay && CurrentSettings.StatsPlacement == "menubar")
+        {
+            var statsLbl = Label(CurrentSettings.StatsShowVram
+                ? "FPS 144 · CPU 24% · GPU 68% 61°C 6.0G · MEM 42%"
+                : "FPS 144 · CPU 24% · GPU 68% 61°C · MEM 42%");
+            statsLbl.FontSize = 12 * k;
+            statsLbl.FontWeight = Microsoft.UI.Text.FontWeights.Medium;
+            MainMenuBar.MenuBarPreviewRight.Children.Add(statsLbl);
+        }
+        // The entries drawn as the menu bar draws them (MenuBar::PaintEntry), scaled proportionally.
         foreach (string id in CurrentSettings.MenuBarItems.Where(id => id is not ("atrium" or "settings" or "files")))
-            MainMenuBar.MenuBarPreviewRight.Children.Add(MenuBarEntry(id, ink, Label));
+            MainMenuBar.MenuBarPreviewRight.Children.Add(MenuBarEntry(id, ink, Label, k));
     }
 
     // Windows' taskbar and Start in light mode, as the menu bar's system style follows.
@@ -230,37 +308,37 @@ public sealed partial class MainWindow
         Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme", 1)
             is not int v || v != 0;
 
-    private static FrameworkElement MenuBarEntry(string id, Color ink, Func<string, TextBlock> label)
+    private static FrameworkElement MenuBarEntry(string id, Color ink, Func<string, TextBlock> label, double k)
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 * k, VerticalAlignment = VerticalAlignment.Center };
         switch (id)
         {
             case "ime": return label("中");
             case "clock": return label(DateTime.Now.ToString(Loc.English ? "ddd MMM d  h:mm tt" : "M月d日 ddd  HH:mm", Loc.DateCulture));
             case "weather":
-                row.Children.Add(SunGlyph(16, ink));
+                row.Children.Add(SunGlyph(16 * k, ink));
                 row.Children.Add(label("23°"));
                 return row;
             case "battery":
                 var (fill, charging, _) = BarFace.Battery();
                 var percent = label($"{(int)Math.Round(fill * 100)}%");
-                percent.FontSize = 12;
+                percent.FontSize = 12 * k;
                 percent.FontWeight = Microsoft.UI.Text.FontWeights.Medium;
                 var battery = new BatteryGlyph { VerticalAlignment = VerticalAlignment.Center };
-                battery.Update(24, ink, (int)Math.Round(fill * 100), charging);
+                battery.Update(24 * k, ink, (int)Math.Round(fill * 100), charging);
                 row.Children.Add(percent);
                 row.Children.Add(battery);
                 return row;
             case "network":
-                var fan = new WifiFan { Width = 16, Height = 12, VerticalAlignment = VerticalAlignment.Center };
-                fan.Update(8, 6, 10, 3, ink, StatusGlyph.Fade(ink, 0.28));
+                var fan = new WifiFan { Width = 16 * k, Height = 12 * k, VerticalAlignment = VerticalAlignment.Center };
+                fan.Update(8 * k, 6 * k, 10 * k, 3, ink, StatusGlyph.Fade(ink, 0.28));
                 return fan;
-            case "control": return new ControlGlyph(14, ink) { VerticalAlignment = VerticalAlignment.Center };
+            case "control": return new ControlGlyph(14 * k, ink) { VerticalAlignment = VerticalAlignment.Center };
             default:
                 return new FontIcon
                 {
                     Glyph = MenuBarGlyph(id),
-                    FontSize = 14,
+                    FontSize = 14 * k,
                     Foreground = new SolidColorBrush(ink),
                     VerticalAlignment = VerticalAlignment.Center,
                 };

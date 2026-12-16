@@ -20,6 +20,8 @@ struct CoreLaunchOptions {
     bool exitRequested = false;
     bool debugCapturable = false;
     bool replace = false;
+    bool elevateAttempt = false;
+    bool noElevate = false;
     bool guard = false;
     DWORD guardPid = 0;
     uint64_t guardGeneration = 0;
@@ -27,6 +29,9 @@ struct CoreLaunchOptions {
     DWORD desktopAgentCorePid = 0;
     uint64_t desktopAgentGeneration = 0;
     std::wstring desktopAgentNonce;
+    bool agentHook = false;
+    std::wstring agentHookTool;
+    std::wstring agentHookEvent;
 };
 
 namespace detail {
@@ -108,6 +113,14 @@ inline bool TryParseValueOption(const std::vector<std::wstring>& args, size_t& i
         }
         return true;
     }
+    if (arg == L"--agent-hook") {
+        options.agentHook = true;
+        if (i + 1 < args.size())
+            options.agentHookTool = args[++i];
+        if (i + 1 < args.size())
+            options.agentHookEvent = args[++i];
+        return true;
+    }
     return false;
 }
 
@@ -128,6 +141,10 @@ inline CoreLaunchOptions ParseCoreLaunchOptions(const std::vector<std::wstring>&
             options.debugCapturable = true;
         else if (arg == L"--replace")
             options.replace = true;
+        else if (arg == L"--elevate-attempt")
+            options.elevateAttempt = true;
+        else if (arg == L"--no-elevate")
+            options.noElevate = true;
     }
     return options;
 }

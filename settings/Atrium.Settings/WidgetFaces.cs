@@ -69,6 +69,8 @@ internal static partial class WidgetFaces
     {
         "small" => (164, 164),
         "large" => (344, 344),
+        "xlarge" => (524, 524),
+        "xxlarge" => (704, 704),
         _ => (344, 164),
     };
 
@@ -485,7 +487,7 @@ internal static partial class WidgetFaces
         int first = ((int)CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek + 6) % 7; // 0 = Monday
         var firstDay = new DateTime(now.Year, now.Month, 1);
         int lead = (Weekday(firstDay) - first + 7) % 7, days = DateTime.DaysInMonth(now.Year, now.Month);
-        if (size == "large")
+        if (size is "large" or "xlarge" or "xxlarge")
         {
             Text(c, Loc.T(Months[now.Month - 1]), Pad + 4, Pad, w / 2, Pad + 22, 16, p.Blue, 2, 0, p);
             string lunarHeader = Loc.English ? $"{now.Year} · {LunarMonthDay(now)}" : $"{now.Year}年 · 农历{LunarMonthDay(now)}";

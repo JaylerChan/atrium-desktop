@@ -317,9 +317,10 @@ void DesktopWidgets::Place(Widget& w, bool glide)
         return;
     }
     RECT current = w.surface->Rect();
-    if (current.right - current.left != to.right - to.left || current.bottom - current.top != to.bottom - to.top)
-        w.surface->ReserveResize(D2D1::SizeF(WidgetWidth(WidgetSupports(w.kind, WidgetSize::Medium) ? WidgetSize::Medium : WidgetSize::Small),
-                                             WidgetHeight(WidgetSupports(w.kind, WidgetSize::Large) ? WidgetSize::Large : WidgetSize::Small)));
+    if (current.right - current.left != to.right - to.left || current.bottom - current.top != to.bottom - to.top) {
+        const WidgetSize maxS = WidgetMaxSize(w.kind);
+        w.surface->ReserveResize(D2D1::SizeF(WidgetWidth(maxS), WidgetHeight(maxS)));
+    }
     w.glideFrom = w.surface->Rect();
     w.glideTo = to;
     w.glideMs = ClockMs();

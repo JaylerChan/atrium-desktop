@@ -1,4 +1,6 @@
 #include "app_runtime.h"
+#include "ui/memory_cleaner_panel.h"
+#include "ui/window_enhance.h"
 
 #include "app_launch.h"
 #include "bar.h"
@@ -13,13 +15,23 @@
 #include "render/genie_mesh.h"
 #include "render/shutdown_wait.h"
 #include "settings_server.h"
+#include "shell/quick_drop_service.h"
+#include "shell/agent_monitor.h"
 #include "shell/app_catalog.h"
+#include "shell/clipboard_store.h"
 #include "shell/desktop_agent_client.h"
 #include "shell/displays.h"
 #include "shell/feishu_source.h"
+#include "shell/file_shelf.h"
 #include "shell/games.h"
+#include "shell/ime_assistant.h"
 #include "shell/ime_status.h"
+#include "shell/llm_cli.h"
+#include "shell/mail_client.h"
+#include "shell/productivity_store.h"
+#include "shell/process_freezer.h"
 #include "shell/messengers.h"
+#include "shell/window_enhance_config.h"
 #include "shell/notification_listener.h"
 #include "shell/shell_launch.h"
 #include "shell/system_chrome.h"
@@ -29,16 +41,24 @@
 #include "shell/wechat_source.h"
 #include "shell/win_key.h"
 #include "ui/calendar_panel.h"
+#include "ui/clipboard_popup.h"
 #include "ui/control_center.h"
 #include "ui/desktop_widgets.h"
+#include "ui/dynamic_island.h"
 #include "ui/genie_minimize.h"
 #include "ui/glass_menu.h"
+#include "ui/mail_compose.h"
 #include "ui/menu_bar.h"
+#include "ui/screenshot_overlay.h"
+#include "ui/screenshot_pin.h"
+#include "ui/workspace_popup.h"
 #include "ui/ime_bubble.h"
 #include "ui/notifications.h"
 #include "ui/popup_theme.h"
 #include "ui/stage_host.h"
 #include "ui/start_menu.h"
+#include "ui/stats_overlay.h"
+#include "ui/translate_popup.h"
 #include "ui/tray_panel.h"
 #include "ui/window_preview.h"
 #include "win32_path.h"
@@ -53,36 +73,19 @@ namespace atrium {
 
 namespace {
 
-void ApplyImeSettings(const Settings& s)
-{
-    g_app.imeOn = s.imeStatus;
-    g_app.imeBubble = s.imeBubble;
-    if (!s.imeBubble && g_app.ime)
-        g_app.ime->Cancel();
-    if (g_app.imeOn && !g_app.imeWatcher) {
-        g_app.imeWatcher = std::make_unique<ImeWatcher>(g_app.host, WM_IME_STATE);
-        g_app.imeWatch.Reset();
-    } else if (!g_app.imeOn && g_app.imeWatcher) {
-        g_app.imeWatcher.reset();
-        g_app.imeWatch.Reset();
-        ForBars([](Bar& bar) { bar.SetIme(L""); });
-        if (g_app.menuBar)
-            g_app.menuBar->SetIme(L"");
-        if (g_app.ime)
-            g_app.ime->Cancel(); // a bubble already on screen goes with the setting, not when its life ends
-    }
-}
+constexpr uint64_t kStackDropOverlayId = 0x535441434BULL;
 
 void ApplyNotificationSources(const Settings& s, bool badgesChanged)
 {
+    const bool notifyHost = s.bar || s.islandEnabled;
     const bool toasts = s.notifyListener || s.notifyQQ;
-    if (s.bar && toasts && !g_app.listener)
+    if (notifyHost && toasts && !g_app.listener)
         g_app.listener = std::make_unique<NotificationListener>(g_app.host, WM_NOTICE, WM_LISTENER_ACCESS);
-    else if (!(s.bar && toasts) && g_app.listener)
+    else if (!(notifyHost && toasts) && g_app.listener)
         g_app.listener.reset();
     if (g_app.listener)
         g_app.listener->SetAlways(s.notifyAlways);
-    const bool needWeChat = s.bar && (s.notifyWeChat || s.barBadges);
+    const bool needWeChat = notifyHost && (s.notifyWeChat || (s.bar && s.barBadges));
     if (needWeChat && !g_app.wechat)
         g_app.wechat = std::make_unique<WeChatSource>(g_app.host, WM_NOTICE, WM_BADGES);
     else if (!needWeChat && g_app.wechat)
@@ -100,9 +103,9 @@ void ApplyNotificationSources(const Settings& s, bool badgesChanged)
             ForBars([&](Bar& bar) { bar.SetItems(items); });
         }
     }
-    if (s.bar && s.notifyFeishu && !g_app.feishu)
+    if (notifyHost && s.notifyFeishu && !g_app.feishu)
         g_app.feishu = std::make_unique<FeishuSource>(g_app.host, WM_NOTICE);
-    else if (!(s.bar && s.notifyFeishu) && g_app.feishu)
+    else if (!(notifyHost && s.notifyFeishu) && g_app.feishu)
         g_app.feishu.reset();
 }
 
@@ -113,6 +116,19 @@ void ApplyDesktopAndSystemSettings(const Settings& s)
     g_app.widgets->SetMonitor(desktop);
     g_app.widgets->SetOnRight(s.widgetsOnRight);
     SetUserGames(s.stageExcluded);
+    if (g_app.freezer)
+        g_app.freezer->Configure(s.stageFreezeBreathIntervalSec, s.stageFreezeBreathWakeMs, s.stageFreezeTrimMemory);
+    if (g_app.host) {
+        if (g_app.stageFreezeHotkeyRegistered) {
+            UnregisterHotKey(g_app.host, kHotkeyStageFreeze);
+            g_app.stageFreezeHotkeyRegistered = false;
+        }
+        if (!s.stageFreezeHotkey.empty()) {
+            const ParsedHotkey hk = ParseHotkeyString(s.stageFreezeHotkey);
+            if (hk.valid && RegisterHotKey(g_app.host, kHotkeyStageFreeze, hk.modifiers | MOD_NOREPEAT, hk.vk) != FALSE)
+                g_app.stageFreezeHotkeyRegistered = true;
+        }
+    }
     g_app.stage->ApplySettings(s, displays);
     g_app.widgets->SetStageSide(g_app.stage->StageSideOnMonitor(desktop));
     const GenieTiming gt = GenieTimingForSpeed(s.genieSpeed);
@@ -260,15 +276,42 @@ std::string Utf8(const std::wstring& w)
 
 } // namespace
 
+void ApplyImeSettings(const Settings& s)
+{
+    g_app.imeOn = s.imeStatus;
+    g_app.imeBubble = s.imeBubble;
+    if (!s.imeBubble && g_app.ime)
+        g_app.ime->Cancel();
+    if (g_app.imeAssistant)
+        g_app.imeAssistant->ApplyMasterEnabled(s.imeAssistantEnabled);
+    const bool needWatcher = g_app.imeOn || (s.imeAssistantEnabled && g_app.imeAssistant && g_app.imeAssistant->NeedsWatcher());
+    if (needWatcher && !g_app.imeWatcher) {
+        g_app.imeWatcher = std::make_unique<ImeWatcher>(g_app.host, WM_IME_STATE);
+        g_app.imeWatch.Reset();
+    } else if (!needWatcher && g_app.imeWatcher) {
+        g_app.imeWatcher.reset();
+        g_app.imeWatch.Reset();
+    }
+    if (g_app.imeWatcher && g_app.imeAssistant)
+        g_app.imeWatcher->SetDetectionTimeoutMs(UINT((std::max)(30, g_app.imeAssistant->DetectionTimeoutMs())));
+    if (!g_app.imeOn) {
+        ForBars([](Bar& bar) { bar.SetIme(L""); });
+        if (g_app.menuBar)
+            g_app.menuBar->SetIme(L"");
+        if (g_app.ime)
+            g_app.ime->Cancel(); // a bubble already on screen goes with the setting, not when its life ends
+    }
+}
+
 void ApplyShellSettings(const Settings& s)
 {
     ApplyTrayHostSetting(g_app.tray.get(), s.trayHost && g_app.shellReady);
     if (g_app.chrome) {
         g_app.chrome->SetTaskbarClear(s.hideTaskbarKeepWindow);
         g_app.chrome->SetTaskbarHidden(s.bar && s.hideTaskbar && g_app.shellReady);
-        const bool hideBanners = s.bar && s.hideBanners && g_app.listener && g_app.listener->AccessAllowed();
+        const bool hideBanners = (s.bar || s.islandEnabled) && s.hideBanners && g_app.listener && g_app.listener->AccessAllowed();
         g_app.chrome->SetBannersHidden(hideBanners);
-        if ((s.bar && (s.hideTaskbar || hideBanners)) || s.trayHost)
+        if ((s.bar && s.hideTaskbar) || hideBanners || s.trayHost)
             EnsureGuard(g_app.guard);
     }
 }
@@ -281,8 +324,28 @@ void ApplySettings(const Settings& s)
             g_app.widgets->ReloadLanguage();
         if (g_app.menuBar)
             g_app.menuBar->ReloadLanguage();
+        if (g_app.stats)
+            g_app.stats->ReloadLanguage();
+        if (g_app.island)
+            g_app.island->ReloadLanguage();
+        if (g_app.translate)
+            g_app.translate->ReloadLanguage();
+        if (g_app.clipboardPopup)
+            g_app.clipboardPopup->ReloadLanguage();
+        if (g_app.mailCompose)
+            g_app.mailCompose->ReloadLanguage();
+        if (g_app.screenshot)
+            g_app.screenshot->ReloadLanguage();
+        if (g_app.workspace)
+            g_app.workspace->ReloadLanguage();
+        if (g_app.windowEnhance)
+            g_app.windowEnhance->ReloadLanguage();
+        if (g_app.memClean)
+            g_app.memClean->ReloadLanguage();
     }
     ApplyImeSettings(s);
+    if (g_app.quickDrop)
+        g_app.quickDrop->Apply(s);
     const bool badgesChanged = g_app.displaySettings.barBadges != s.barBadges;
     g_app.desktopDisplay = s.desktopDisplay;
     g_app.displaySettings = s;
@@ -294,7 +357,8 @@ void ApplySettings(const Settings& s)
     g_app.start->SetBarHeight(float(s.height)), g_app.start->SetShowTray(s.startTray), g_app.start->SetShowStatus(s.startStatus);
     g_app.start->SetHideLabels(s.startHideLabels);
     g_app.start->SetCentered(s.startCentered), g_app.start->SetPreferredSize(s.startSize), g_app.start->SetPreferredIcon(s.startIcon);
-    g_app.notes->SetRadius(radius), g_app.notes->SetOptions(s.notifyTimeout, s.notifyHideBody, s.notifyPlacement, s.notifyFullscreen, s.notifyAlways);
+    g_app.notes->SetRadius(radius),
+        g_app.notes->SetOptions(s.notifyTimeout, s.notifyHideBody, s.notifyPlacement, s.notifyFullscreen, s.notifyAlways, s.notifyCardsEnabled);
     ApplyNotificationSources(s, badgesChanged);
     g_app.tasks->SetPins(s.pins.value_or(std::vector<PinnedApp>{}));
     g_app.tasks->SetShowRunning(s.showRunning);
@@ -312,7 +376,7 @@ void ApplySettings(const Settings& s)
             weatherLoc.lon = lon;
         }
         g_app.menuBar->SetWeatherLocation(weatherLoc);
-        g_app.menuBar->Apply(s.menuBar, ParseMenuBarStyle(s.menuBarStyle), s.menuBarItems, s.menuBarApps);
+        g_app.menuBar->Apply(s.menuBar, ParseMenuBarStyle(s.menuBarStyle), s.menuBarFontSize, s.menuBarItems, s.menuBarApps);
     }
     if (g_app.barOn != s.bar) {
         g_app.barOn = s.bar;
@@ -320,6 +384,45 @@ void ApplySettings(const Settings& s)
             CloseBarPopups();
         ForBars([&](Bar& bar) { bar.SetVisible(s.bar); });
         Log(L"modules: bar %s", s.bar ? L"on" : L"off");
+    }
+    if (g_app.stats)
+        g_app.stats->Apply(s);
+    if (g_app.memClean)
+        g_app.memClean->Apply(s);
+    if (g_app.translate)
+        g_app.translate->Apply(s);
+    if (g_app.clipboard)
+        g_app.clipboard->Apply(s.islandEnabled && s.islandClipboardEnabled, s.islandClipboardMax, s.islandClipboardRetentionDays);
+    if (g_app.clipboardPopup)
+        g_app.clipboardPopup->Apply(s);
+    if (g_app.screenshot)
+        g_app.screenshot->Apply(s);
+    if (g_app.shelf)
+        g_app.shelf->Apply(s.islandEnabled && s.islandFileShelfEnabled, s.islandFileShelfCleanDays);
+    if (g_app.agentMonitor)
+        g_app.agentMonitor->Apply(s.islandEnabled && s.islandAgentEnabled);
+    if (g_app.mail)
+        g_app.mail->Apply(s.islandEnabled && s.islandMailEnabled, s.islandMailProxy);
+    if (g_app.island) {
+        g_app.island->SetWarmStatus(g_app.llmCli && g_app.llmCli->IsPrewarmReady());
+        if (g_app.clipboard)
+            g_app.island->SetClipboardCount(g_app.clipboard->Count());
+        if (g_app.productivity)
+            g_app.island->SetProductivityState(g_app.productivity->OpenTodoCount(), g_app.productivity->ActiveTimerSummary());
+        if (g_app.shelf)
+            g_app.island->SetShelfItems(g_app.shelf->List());
+        if (g_app.agentMonitor)
+            g_app.island->SetAgentsState(g_app.agentMonitor->Sessions(), g_app.agentMonitor->PendingApprovals());
+        if (g_app.mail)
+            g_app.island->SetMailMessages(g_app.mail->RecentMessages(), g_app.mail->UnreadCount());
+        g_app.island->SetMemCleanEnabled(s.memCleanEnabled);
+        g_app.island->Apply(s);
+    }
+    if (g_app.pins)
+        g_app.pins->Apply(s);
+    if (g_app.windowEnhance) {
+        g_app.windowEnhance->Apply(s);
+        SyncWindowEnhanceOccupiedRects();
     }
 }
 
@@ -379,7 +482,14 @@ void ConfigureBar(Bar& bar)
         AdjustVolume(2 * notches);
         UpdateStatus();
     };
-    bar.onFileDragHover = [](const std::wstring& key) { g_app.tasks->Show(key); };
+    bar.onFileDragHover = [&bar](const std::wstring& key) {
+        if (key == kStacksKey) {
+            if (g_app.extras)
+                g_app.extras->OpenStackForDrag(bar, bar.EntryRect(kStacksKey));
+            return;
+        }
+        g_app.tasks->Show(key);
+    };
     bar.canOpenFiles = [](const std::wstring& key) { return g_app.tasks->CanOpenFiles(key); };
     bar.onDropFiles = [](const std::wstring& key, const std::vector<std::wstring>& files) { g_app.tasks->OpenFiles(key, files); };
     bar.onContextMenu = ShowMenu;
@@ -553,8 +663,11 @@ void SyncDisplayBars(const Settings& settings, bool refresh, bool workAreaOnly)
     SyncDesktopDropBars();
 }
 
+void SyncWindowEnhanceOccupiedRects();
+
 void SyncDesktopDropBars()
 {
+    SyncWindowEnhanceOccupiedRects();
     if (!g_app.desktopAgent || !g_app.bar || g_app.desktopAgentStopping.load())
         return;
     std::vector<AgentBarRect> bars;
@@ -563,7 +676,44 @@ void SyncDesktopDropBars()
         if (!IsRectEmpty(&r))
             bars.push_back({bar.DropBarId(), r, true});
     });
+    if (g_app.extras) {
+        const RECT sr = g_app.extras->StackDropRect();
+        if (!IsRectEmpty(&sr))
+            bars.push_back({kStackDropOverlayId, sr, true});
+    }
+    if (g_app.island && g_app.displaySettings.islandFileShelfEnabled) {
+        const RECT ir = g_app.island->DropRect();
+        if (!IsRectEmpty(&ir))
+            bars.push_back({kIslandDropOverlayId, ir, true});
+    }
     g_app.desktopAgent->SyncDropBars(bars);
+}
+
+void SyncWindowEnhanceOccupiedRects()
+{
+    if (!g_app.windowEnhance)
+        return;
+    std::vector<RECT> occupied;
+    ForBars([&](Bar& bar) {
+        const RECT r = bar.DropBarRect();
+        if (!IsRectEmpty(&r))
+            occupied.push_back(r);
+    });
+    if (g_app.menuBar && g_app.menuBar->On()) {
+        const RECT mr = g_app.menuBar->BarRect();
+        if (!IsRectEmpty(&mr))
+            occupied.push_back(mr);
+    }
+    if (g_app.island && g_app.displaySettings.islandEnabled) {
+        const RECT ir = g_app.island->DropRect();
+        if (!IsRectEmpty(&ir))
+            occupied.push_back(ir);
+    }
+    if (g_app.stage) {
+        for (const RECT& sr : g_app.stage->VisibleStripRects())
+            occupied.push_back(sr);
+    }
+    g_app.windowEnhance->SetOccupiedAtriumRects(occupied);
 }
 
 void UpdateDesktopMonitor(bool notify)
@@ -609,12 +759,65 @@ void InitializeMenuBar(HINSTANCE instance)
     g_app.menuBar = std::make_unique<MenuBar>(instance);
     MenuBar& bar = *g_app.menuBar;
     auto control = [](ControlCenter::Panel panel) {
-        return [panel](RECT anchor, RECT strip) { TogglePanel(*g_app.control, [&] { g_app.control->Open(anchor, strip, panel); }); };
+        return [panel](RECT anchor, RECT strip) {
+            if (g_app.calendar && g_app.calendar->Visible())
+                g_app.calendar->Close();
+            TogglePanel(*g_app.control, [&] { g_app.control->Open(anchor, strip, panel); });
+        };
     };
     bar.onControl = control(ControlCenter::Panel::All);
     bar.onWifi = control(ControlCenter::Panel::Wifi);
     bar.onBluetooth = control(ControlCenter::Panel::Bluetooth);
-    bar.onClock = [](RECT anchor, RECT strip) { TogglePanel(*g_app.calendar, [&] { g_app.calendar->Open(anchor, strip); }); };
+    bar.onClock = [](RECT anchor, RECT strip) {
+        if (g_app.control && g_app.control->Visible())
+            g_app.control->Close();
+        TogglePanel(*g_app.calendar, [&] { g_app.calendar->Open(anchor, strip); });
+    };
+    bar.onHoverOpen = [](const std::wstring& key, RECT anchor, RECT strip, bool activate) {
+        if (key == L"#clock") {
+            if (g_app.control && g_app.control->Visible())
+                g_app.control->Close();
+            if (g_app.calendar) {
+                g_app.calendar->Open(anchor, strip, activate);
+                if (g_app.notes)
+                    g_app.notes->PanelsChanged();
+            }
+            return;
+        }
+        if (g_app.calendar && g_app.calendar->Visible())
+            g_app.calendar->Close();
+        if (g_app.control) {
+            const auto panel = key == L"#bluetooth" ? ControlCenter::Panel::Bluetooth
+                             : key == L"#network"   ? ControlCenter::Panel::Wifi
+                                                    : ControlCenter::Panel::All;
+            g_app.control->Open(anchor, strip, panel, activate);
+            if (g_app.notes)
+                g_app.notes->PanelsChanged();
+        }
+    };
+    bar.onHoverClose = [](const std::wstring& key) {
+        if (key == L"#clock") {
+            if (g_app.calendar)
+                g_app.calendar->Close();
+        } else if (g_app.control) {
+            g_app.control->Close();
+        }
+    };
+    bar.hoverPopupVisible = [](const std::wstring& key) {
+        if (key == L"#clock")
+            return g_app.calendar && g_app.calendar->Visible();
+        return g_app.control && g_app.control->Visible();
+    };
+    bar.hoverPopupRect = [](const std::wstring& key) -> RECT {
+        if (key == L"#clock")
+            return g_app.calendar ? g_app.calendar->WindowRect() : RECT{};
+        return g_app.control ? g_app.control->WindowRect() : RECT{};
+    };
+    bar.hoverPopupBusy = [](const std::wstring& key) {
+        if (key == L"#clock")
+            return g_app.calendar && g_app.calendar->IsInteracting();
+        return g_app.control && g_app.control->IsInteracting();
+    };
     bar.onAtrium = [] { OpenSettings(); }; // as macOS's apple menu opens the system's settings
     bar.onApp = OpenKeptApp;
     bar.appIdentity = KeptAppIdentity;
@@ -643,6 +846,11 @@ void InitializeMenuBar(HINSTANCE instance)
         ShellLaunchAsync(std::move(req));
     };
     bar.onIme = ToggleIme;
+    bar.onStatsClick = [] { OpenSettings(L"stats"); };
+    bar.onStatsRightClick = [](POINT pt) {
+        if (g_app.stats)
+            g_app.stats->OpenContextMenuAt(pt);
+    };
     bar.keepShown = [] {
         return g_app.control->Visible() || g_app.calendar->Visible() ||
                (g_app.trayPanel && (g_app.trayPanel->Visible() || g_app.trayPanel->MenuSessionActive())) || g_app.menu->Visible();

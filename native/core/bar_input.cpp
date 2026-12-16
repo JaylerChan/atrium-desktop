@@ -118,7 +118,7 @@ bool Bar::HandleInputTimer(HWND h, WPARAM w)
         return true;
     case kFileHoverTimer:
         KillTimer(h, kFileHoverTimer);
-        if (!fileHoverKey_.empty() && !IsEntry(fileHoverKey_) && onFileDragHover)
+        if (!fileHoverKey_.empty() && (!IsEntry(fileHoverKey_) || fileHoverKey_ == kStacksKey) && onFileDragHover)
             onFileDragHover(fileHoverKey_);
         return true;
     case kGuardTimer: GuardStacking(nullptr); return true;
@@ -407,14 +407,14 @@ std::wstring Bar::FileDragOver(POINT screen)
     onInteract();
     ScreenToClient(input_, &screen);
     std::wstring key = HitTest(LayoutPoint(screen));
-    if (IsEntry(key))
+    if (IsEntry(key) && key != kStacksKey)
         key.clear();
     if (key != fileHoverKey_) {
         fileHoverKey_ = key;
         scene_.hoverKey = key;
         KillTimer(input_, kFileHoverTimer);
         if (!key.empty())
-            SetTimer(input_, kFileHoverTimer, kFileHoverDelayMs, nullptr);
+            SetTimer(input_, kFileHoverTimer, key == kStacksKey ? 350u : kFileHoverDelayMs, nullptr);
         Publish();
     }
     return key;

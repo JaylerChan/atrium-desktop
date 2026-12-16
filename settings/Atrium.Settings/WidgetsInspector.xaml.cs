@@ -308,7 +308,8 @@ public sealed partial class WidgetsInspector : UserControl
                 Text = label,
                 FontSize = 14,
                 Foreground = Tokens.Brush("InkBrush"),
-                TextTrimming = TextTrimming.CharacterEllipsis,
+                TextTrimming = TextTrimming.None,
+                TextWrapping = TextWrapping.Wrap,
                 VerticalAlignment = VerticalAlignment.Center,
             });
             if (selected)
@@ -393,7 +394,7 @@ public sealed partial class WidgetsInspector : UserControl
             Text = entry.CityName(zh),
             FontSize = 14,
             Foreground = Tokens.Brush("InkBrush"),
-            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.Wrap,
         };
         string subText = string.Equals(entry.RegionName(zh), entry.CityName(zh), StringComparison.OrdinalIgnoreCase)
             ? entry.CountryName(zh)
@@ -403,7 +404,7 @@ public sealed partial class WidgetsInspector : UserControl
             Text = subText,
             FontSize = 12,
             Foreground = Tokens.Brush("InkSecondaryBrush"),
-            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.Wrap,
         };
         var stack = new StackPanel { Spacing = 1, Children = { title, sub } };
         var btn = new Button
@@ -428,7 +429,7 @@ public sealed partial class WidgetsInspector : UserControl
             Text = Loc.F("Use “{0}”", query),
             FontSize = 14,
             Foreground = Tokens.Brush("AccentBrush"),
-            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.Wrap,
         };
         var sub = new TextBlock { Text = Loc.T("Custom city"), FontSize = 12, Foreground = Tokens.Brush("InkSecondaryBrush") };
         var stack = new StackPanel { Spacing = 1, Children = { title, sub } };

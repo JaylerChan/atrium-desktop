@@ -39,6 +39,8 @@ public:
     bool Modify(const std::function<void(Settings&)>& change);
     // The apps Launchpad chose for a pick-apps request (`reply`: the pick-result answer). UI thread.
     void FinishPick(uint64_t id, std::string reply);
+    std::function<std::wstring(bool force)> onQueryCliModels;
+    std::function<std::wstring(const std::wstring& op, const winrt::Windows::Data::Json::JsonObject& req)> onIslandRpc;
 
 private:
     void Run();

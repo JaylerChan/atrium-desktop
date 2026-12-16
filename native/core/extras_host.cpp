@@ -84,6 +84,10 @@ ExtrasHost::ExtrasHost(HINSTANCE instance, AppCatalog& catalog, ForEachBar forBa
         if (onOpenSettings)
             onOpenSettings(L"stacks");
     };
+    stacks_.onDropLayoutChanged = [this] {
+        if (onStackDropLayoutChanged)
+            onStackDropLayoutChanged();
+    };
 }
 
 ExtrasHost::~ExtrasHost()
@@ -103,7 +107,9 @@ void ExtrasHost::Apply(const Settings& s, float radius)
     const bool rhythmChanged = loop != feed_->loop.exchange(loop, std::memory_order_relaxed);
     liveRhythm_ = s.nowPlayingMotion != L"off" && !loop;
     musicOn_ = s.showNowPlaying;
-    if (musicOn_ && !media_) {
+    islandMedia_ = s.islandEnabled;
+    const bool watchMedia = musicOn_ || islandMedia_;
+    if (watchMedia && !media_) {
         samplingActive_.reset();
         const std::shared_ptr<MusicFeed> feed = feed_;
         const std::shared_ptr<std::atomic<bool>> wakeQueued = wakeQueued_;
@@ -121,7 +127,7 @@ void ExtrasHost::Apply(const Settings& s, float radius)
             }
             wasAudible = audible;
         });
-    } else if (!musicOn_ && media_) {
+    } else if (!watchMedia && media_) {
         media_.reset();
         samplingActive_.reset();
         OnMedia(MediaSnapshot{}); // the entry and its card go with the setting
@@ -232,6 +238,17 @@ void ExtrasHost::Click(Bar& bar, const std::wstring& key, RECT entry)
         onPanelsChanged();
 }
 
+void ExtrasHost::OpenStackForDrag(Bar& bar, RECT entry)
+{
+    if (stacks_.Visible())
+        return;
+    lastBar_ = &bar;
+    stacks_.OpenForDrag(entry, bar.BarRect());
+    UpdateSampling();
+    if (onPanelsChanged)
+        onPanelsChanged();
+}
+
 void ExtrasHost::OnMedia(const MediaSnapshot& snapshot)
 {
     const bool playing = snapshot.active && snapshot.state == MediaPlaybackState::Playing;
@@ -248,7 +265,15 @@ void ExtrasHost::OnMedia(const MediaSnapshot& snapshot)
     if (changed)
         Log(L"now playing: entry %s", shown ? L"shown" : L"gone");
     card_.Update(snapshot);
+    if (onMediaChanged)
+        onMediaChanged(snapshot);
     UpdateSampling();
+}
+
+void ExtrasHost::ControlMedia(MediaCommand cmd)
+{
+    if (media_)
+        media_->Command(cmd, 0);
 }
 
 std::wstring ExtrasHost::MusicTip() const

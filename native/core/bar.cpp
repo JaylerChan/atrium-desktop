@@ -730,8 +730,8 @@ void Bar::UpdateAutoHide()
         return;
     tucked_ = scene_.tucked = tuck;
     onTuckChanged();
-    onDropLayoutChanged();
     if (tuck) {
+        onDropLayoutChanged();
         HideTooltip();
         SetRegion(false);
         if (!appliedVisible_) {
@@ -747,15 +747,19 @@ void Bar::UpdateAutoHide()
         return;
     }
     KillTimer(input_, kSlideTimer);
-    if (slidOut_) {
+    const bool wasSlidOut = slidOut_;
+    if (wasSlidOut) {
         slidOut_ = false;
-        Relayout(); // shows the windows; the painter slides the bar up
+        Relayout(); // shows and raises the windows, then syncs the drop overlay
     } else {
         Publish();
     }
     UpdateNearWatch();
-    if (visible_ && !ScanAboveVisual(BarRect(), ShellTaskbar(), revealed_ || (settings_.autoHide == L"never" && !settings_.barFullscreenHide)).ignoredCover)
-        Raise();
+    if (!wasSlidOut) {
+        if (visible_ && !ScanAboveVisual(BarRect(), ShellTaskbar(), revealed_ || (settings_.autoHide == L"never" && !settings_.barFullscreenHide)).ignoredCover)
+            Raise();
+        onDropLayoutChanged();
+    }
 }
 
 void Bar::SetStatus(const SystemStatus& status)

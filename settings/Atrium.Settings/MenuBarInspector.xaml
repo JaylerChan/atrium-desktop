@@ -24,6 +24,27 @@
                                  Style="{StaticResource SegmentStyle}" />
                 </local:SegmentTrack>
             </StackPanel>
+            <StackPanel Style="{StaticResource FlatRowStyle}">
+                <TextBlock Text="Font size" Style="{StaticResource RowTitleStyle}" />
+                <local:SegmentTrack x:Name="MenuBarFontTrack" x:FieldModifier="internal">
+                    <RadioButton x:Name="MenuBarFont13" x:FieldModifier="internal" GroupName="menubarfont" Content="13" Tag="13"
+                                 Style="{StaticResource SegmentStyle}" />
+                    <RadioButton x:Name="MenuBarFont15" x:FieldModifier="internal" GroupName="menubarfont" Content="15" Tag="15"
+                                 Style="{StaticResource SegmentStyle}" />
+                    <RadioButton x:Name="MenuBarFont17" x:FieldModifier="internal" GroupName="menubarfont" Content="17" Tag="17"
+                                 Style="{StaticResource SegmentStyle}" />
+                    <RadioButton x:Name="MenuBarFont20" x:FieldModifier="internal" GroupName="menubarfont" Content="20" Tag="20"
+                                 Style="{StaticResource SegmentStyle}" />
+                </local:SegmentTrack>
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <TextBlock Text="Custom" Style="{StaticResource RowNoteStyle}" VerticalAlignment="Center" />
+                    <NumberBox x:Name="MenuBarFontSizeBox" x:FieldModifier="internal" Minimum="10" Maximum="28" SmallChange="1" LargeChange="2"
+                               SpinButtonPlacementMode="Inline" ValidationMode="InvalidInputOverwritten" Width="116"
+                               AutomationProperties.Name="Menu bar font size" />
+                    <TextBlock Text="px" Style="{StaticResource RowNoteStyle}" VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock Text="Scales the menu bar height and icons with the text (10–28 px, default 13)." Style="{StaticResource RowNoteStyle}" />
+            </StackPanel>
         </StackPanel>
         <StackPanel x:Name="MenuBarItemTiles" x:FieldModifier="internal">
             <TextBlock Text="Show on the menu bar" Style="{StaticResource SectionStyle}" />

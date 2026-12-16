@@ -474,6 +474,54 @@ TEST(TrayMatchTest, NoticeMatchingTrustAndPackageFamily)
     borrowedDisplayFb.hostKey = L"hwnd:42:1";
     EXPECT_TRUE(atrium::TrayIconMatchesNotice(borrowedDisplayFb, hostNotice))
         << "TrayIconMatchesNotice still allows explicit trayHostKey match when trustedIdentity == false";
+
+    atrium::Notice antigravityNotice;
+    antigravityNotice.source = L"windows";
+    antigravityNotice.app = L"Antigravity";
+    antigravityNotice.appId = L"electron.app.Antigravity";
+    antigravityNotice.action = L"app:electron.app.Antigravity";
+
+    atrium::TrayIcon switcherTray;
+    switcherTray.exe = L"C:\\Tools\\antigravity-account-switcher-zh.exe";
+    switcherTray.tip = L"Antigravity \u8d26\u53f7\u5207\u6362\u5668";
+    switcherTray.trustedIdentity = true;
+    EXPECT_FALSE(atrium::TrayIconMatchesNotice(switcherTray, antigravityNotice))
+        << "TrayIconMatchesNotice rejects companion helper exe and space-separated helper tip";
+
+    atrium::TrayIcon untrustedSwitcherTip = switcherTray;
+    untrustedSwitcherTip.exe.clear();
+    untrustedSwitcherTip.trustedIdentity = false;
+    EXPECT_FALSE(atrium::TrayIconMatchesNotice(untrustedSwitcherTip, antigravityNotice))
+        << "TrayIconMatchesNotice rejects space-separated helper tip even when exe is unavailable";
+
+    atrium::TrayIcon antigravityTray;
+    antigravityTray.exe = L"C:\\Users\\demo\\AppData\\Local\\Programs\\Antigravity\\Antigravity.exe";
+    antigravityTray.tip = L"Antigravity";
+    antigravityTray.trustedIdentity = true;
+    EXPECT_TRUE(atrium::TrayIconMatchesNotice(antigravityTray, antigravityNotice))
+        << "TrayIconMatchesNotice matches exact Antigravity exe stem";
+
+    atrium::Notice wechatNotice;
+    wechatNotice.source = L"windows";
+    wechatNotice.app = L"\u5fae\u4fe1";
+    wechatNotice.appId = L"Tencent.WeChat";
+    atrium::TrayIcon wechatTray;
+    wechatTray.exe = L"C:\\Program Files\\Tencent\\Weixin\\Weixin.exe";
+    wechatTray.tip = L"\u5fae\u4fe1 - \u5728\u7ebf";
+    wechatTray.trustedIdentity = true;
+    EXPECT_TRUE(atrium::TrayIconMatchesNotice(wechatTray, wechatNotice))
+        << "TrayIconMatchesNotice matches status-separated tooltip when exe stem differs";
+
+    atrium::Notice qqNotice;
+    qqNotice.source = L"windows";
+    qqNotice.app = L"QQ";
+    qqNotice.appId = L"Tencent.QQ";
+    atrium::TrayIcon qqMusicTray;
+    qqMusicTray.exe = L"C:\\Program Files\\QQMusic\\QQMusic.exe";
+    qqMusicTray.tip = L"QQMusic";
+    qqMusicTray.trustedIdentity = true;
+    EXPECT_FALSE(atrium::TrayIconMatchesNotice(qqMusicTray, qqNotice))
+        << "TrayIconMatchesNotice rejects concatenated app names like QQMusic for QQ";
 }
 
 TEST(TrayMatchTest, Stage3PrivilegeRecoveryArtworkAndIdentity)

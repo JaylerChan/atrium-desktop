@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Atrium.Settings.MemoryCleanerPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Atrium.Settings">
+
+    <StackPanel Spacing="26">
+        <!-- Live Telemetry & Liquid Glass Panel Launch Card -->
+        <Border Style="{StaticResource TileStyle}">
+            <StackPanel Spacing="14">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="4" VerticalAlignment="Center">
+                        <TextBlock Text="Real-time memory status" Style="{StaticResource RowNoteStyle}" />
+                        <TextBlock x:Name="UsageHeadlineText" Text="--%" Style="{StaticResource TitleStyle}" FontSize="22"
+                                   Typography.NumeralAlignment="Tabular" />
+                        <TextBlock x:Name="UsageDetailText" Text="Connecting to Atrium core…" Style="{StaticResource FootnoteStyle}" />
+                    </StackPanel>
+                    <Button x:Name="OpenGlassPanelBtn" Grid.Column="1" VerticalAlignment="Center"
+                            Style="{StaticResource PrimaryButtonStyle}" Content="Open Liquid Glass panel"
+                            Click="OnOpenGlassPanelClicked" />
+                </Grid>
+
+                <TextBlock x:Name="AdminStatusText" Style="{StaticResource FootnoteStyle}" />
+                <TextBlock x:Name="LastResultText" Style="{StaticResource FootnoteStyle}" Visibility="Collapsed" />
+
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Button x:Name="SmartCleanBtn" Content="Smart clean now" Click="OnSmartCleanClicked" />
+                    <Button x:Name="DeepCleanBtn" Content="Deep release" Click="OnDeepCleanClicked" />
+                    <Button x:Name="RefreshStatusBtn" Content="Refresh" Click="OnRefreshStatusClicked" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Master Switch -->
+        <local:ToggleTile x:Name="MemCleanEnabledSwitch"
+                          Title="Enable native memory cleaner"
+                          SwitchName="Enable native memory cleaner"
+                          Toggled="OnSwitchToggled"
+                          Note="Enables the Liquid Glass floating memory panel, background pressure guard, and global panel shortcut." />
+
+        <!-- Auto-Clean Guard Parameters -->
+        <StackPanel x:Name="ModulesContainer" Spacing="26">
+            <StackPanel Spacing="10">
+                <TextBlock Text="Automatic clean guard" Style="{StaticResource SectionStyle}" />
+                <local:ResponsiveGrid MinCellWidth="280" Gap="12" StretchLastRow="True">
+                    <local:ToggleTile x:Name="AutoCleanSwitch"
+                                      Title="Background auto-clean"
+                                      SwitchName="Background auto-clean"
+                                      Toggled="OnSwitchToggled"
+                                      Note="Monitors physical RAM every 5 seconds and triggers a safe Smart Clean when pressure rises." />
+                    <local:ToggleTile x:Name="PauseInGameSwitch"
+                                      Title="Pause in games or fullscreen"
+                                      SwitchName="Pause in games or fullscreen"
+                                      Toggled="OnSwitchToggled"
+                                      Note="Skips scheduled cleanups while a game or fullscreen app is active to avoid frame hitches." />
+                    <local:ToggleTile x:Name="CleanOnGameExitSwitch"
+                                      Title="Auto-clean on game exit"
+                                      SwitchName="Auto-clean on game exit"
+                                      Toggled="OnSwitchToggled"
+                                      Note="Performs one Smart Clean after exiting a fullscreen app or known game process." />
+                    <local:ToggleTile x:Name="ShowNoticeSwitch"
+                                      Title="Show cleanup notice"
+                                      SwitchName="Show cleanup notice"
+                                      Toggled="OnSwitchToggled"
+                                      Note="Posts an Atrium notice summarizing reclaimed memory when background cleanup completes." />
+                </local:ResponsiveGrid>
+
+                <Border Style="{StaticResource TileStyle}" Margin="0,2,0,0">
+                    <StackPanel Spacing="16">
+                        <StackPanel Spacing="4">
+                            <Grid>
+                                <TextBlock Text="Memory pressure threshold" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                <TextBlock x:Name="ThresholdValueText" Style="{StaticResource ValueStyle}" HorizontalAlignment="Right"
+                                           Typography.NumeralAlignment="Tabular" />
+                            </Grid>
+                            <Slider x:Name="ThresholdSlider" Style="{StaticResource SliderStyle}" ValueChanged="OnSliderChanged" />
+                            <TextBlock Text="Triggers Smart Clean automatically when physical RAM usage reaches or exceeds this percentage."
+                                       Style="{StaticResource FootnoteStyle}" />
+                        </StackPanel>
+
+                        <StackPanel Spacing="4">
+                            <Grid>
+                                <TextBlock Text="Periodic check interval" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                <TextBlock x:Name="IntervalValueText" Style="{StaticResource ValueStyle}" HorizontalAlignment="Right"
+                                           Typography.NumeralAlignment="Tabular" />
+                            </Grid>
+                            <Slider x:Name="IntervalSlider" Style="{StaticResource SliderStyle}" ValueChanged="OnSliderChanged" />
+                            <TextBlock Text="Set to 0 to trigger on high memory pressure only; otherwise performs a periodic check every N minutes."
+                                       Style="{StaticResource FootnoteStyle}" />
+                        </StackPanel>
+
+                        <StackPanel Spacing="4">
+                            <Grid>
+                                <TextBlock Text="Minimum cleanup cooldown" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                                <TextBlock x:Name="CooldownValueText" Style="{StaticResource ValueStyle}" HorizontalAlignment="Right"
+                                           Typography.NumeralAlignment="Tabular" />
+                            </Grid>
+                            <Slider x:Name="CooldownSlider" Style="{StaticResource SliderStyle}" ValueChanged="OnSliderChanged" />
+                            <TextBlock Text="Minimum wait time between automatic cleanups to prevent repeated working-set trimming."
+                                       Style="{StaticResource FootnoteStyle}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- Hotkey & Process Lists -->
+            <StackPanel Spacing="10">
+                <TextBlock Text="Shortcut &amp; process rules" Style="{StaticResource SectionStyle}" />
+                <Border Style="{StaticResource TileStyle}">
+                    <StackPanel Spacing="14">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Liquid Glass panel hotkey" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                            <ComboBox x:Name="HotkeyCombo" HorizontalAlignment="Stretch" SelectionChanged="OnHotkeyChanged"
+                                      AutomationProperties.Name="Liquid Glass panel hotkey">
+                                <ComboBoxItem Content="Ctrl+Alt+M" Tag="Ctrl+Alt+M" />
+                                <ComboBoxItem Content="Ctrl+Shift+M" Tag="Ctrl+Shift+M" />
+                                <ComboBoxItem Content="Alt+Shift+M" Tag="Alt+Shift+M" />
+                                <ComboBoxItem Content="Ctrl+Alt+K" Tag="Ctrl+Alt+K" />
+                                <ComboBoxItem Content="Disabled" Tag="" />
+                            </ComboBox>
+                        </StackPanel>
+
+                        <TextBox x:Name="ProtectedProcessesBox"
+                                 Header="Protected processes (comma-separated)"
+                                 PlaceholderText="WeChat.exe, QQ.exe, Feishu.exe, DingTalk.exe, Explorer.exe"
+                                 LostFocus="OnTextCommitted" />
+
+                        <TextBox x:Name="ExtraGamesBox"
+                                 Header="Extra game processes (comma-separated)"
+                                 PlaceholderText="cs2.exe, valorant.exe, cyberpunk2077.exe"
+                                 LostFocus="OnTextCommitted" />
+
+                        <TextBlock Text="Smart Clean skips protected processes and active foreground apps, while Atrium itself is always protected."
+                                   Style="{StaticResource FootnoteStyle}" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

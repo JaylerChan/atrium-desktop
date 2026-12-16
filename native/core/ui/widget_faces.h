@@ -19,20 +19,47 @@
 namespace atrium {
 
 enum class WidgetKind { Clock, Calendar, Battery, Digital, System, Notes, Reminders, Photos, Weather, Bluetooth, Network };
-enum class WidgetSize { Small, Medium, Large };
+enum class WidgetSize { Small, Medium, Large, XLarge, XXLarge };
 // Glass: the bar's clear glass, its ink adapting to what shows through. Dusk: the same glass
 // dimmed by a dark veil, everything on it white (macOS's dimmed desktop widgets). Color: each
 // widget's own opaque face, white or (weather) its sky, as macOS's full-colour widgets.
 enum class WidgetMaterial { Glass, Dusk, Color };
 
 // macOS's grid: a small widget is a square, a medium one two squares wide, a
-// large one two by two (DIP).
+// large one two by two, xlarge three by three, xxlarge four by four (DIP).
 constexpr float kWidgetCell = 164, kWidgetGap = 16, kWidgetRadius = 22;
-inline int WidgetCols(WidgetSize s) { return s == WidgetSize::Small ? 1 : 2; }
-inline int WidgetRows(WidgetSize s) { return s == WidgetSize::Large ? 2 : 1; }
+inline int WidgetCols(WidgetSize s)
+{
+    switch (s) {
+    case WidgetSize::Small: return 1;
+    case WidgetSize::Medium:
+    case WidgetSize::Large: return 2;
+    case WidgetSize::XLarge: return 3;
+    case WidgetSize::XXLarge: return 4;
+    }
+    return 1;
+}
+inline int WidgetRows(WidgetSize s)
+{
+    switch (s) {
+    case WidgetSize::Small:
+    case WidgetSize::Medium: return 1;
+    case WidgetSize::Large: return 2;
+    case WidgetSize::XLarge: return 3;
+    case WidgetSize::XXLarge: return 4;
+    }
+    return 1;
+}
 inline float WidgetWidth(WidgetSize s) { return float(WidgetCols(s)) * kWidgetCell + float(WidgetCols(s) - 1) * kWidgetGap; }
 inline float WidgetHeight(WidgetSize s) { return float(WidgetRows(s)) * kWidgetCell + float(WidgetRows(s) - 1) * kWidgetGap; }
 bool WidgetSupports(WidgetKind kind, WidgetSize size);
+inline WidgetSize WidgetMaxSize(WidgetKind kind)
+{
+    for (WidgetSize s : {WidgetSize::XXLarge, WidgetSize::XLarge, WidgetSize::Large, WidgetSize::Medium, WidgetSize::Small})
+        if (WidgetSupports(kind, s))
+            return s;
+    return WidgetSize::Small;
+}
 
 struct WidgetGridSlot {
     WidgetSize size = WidgetSize::Small;

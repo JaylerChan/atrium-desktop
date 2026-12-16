@@ -165,8 +165,9 @@ internal static partial class WidgetFaces
         Icon(c, d.Code, d.Day, w - Inset - 10, 24, 20, 0, ink);
         Text(c, Condition(d.Code), w / 2, 40, w - Inset, 58, 13, text, 2, 2, p);
         Text(c, range, w / 2 - 20, 58, w - Inset, 76, 12.5, text, 2, 2, p);
-        double hy = size == "large" ? 92 : 90, colW = (w - 2 * Inset) / 6;
-        if (size == "large") Line(c, Inset, hy - 6, w - Inset, hy - 6, faint, 1);
+        bool big = size is "large" or "xlarge" or "xxlarge";
+        double hy = big ? 92 : 90, colW = (w - 2 * Inset) / 6;
+        if (big) Line(c, Inset, hy - 6, w - Inset, hy - 6, faint, 1);
         for (int i = 0; i < Math.Min(6, d.Hours.Length); i++)
         {
             var hr = d.Hours[i];
@@ -176,7 +177,7 @@ internal static partial class WidgetFaces
             string hourValue = hr.Event != 0 ? (hr.Event == 1 ? Loc.T("Sunrise") : Loc.T("Sunset")) : Deg(hr.Temp);
             Text(c, hourValue, x0 - 4, hy + 46, x0 + colW + 4, hy + 64, hr.Event != 0 ? 12 : 13.5, text, 2, 1, p);
         }
-        if (size != "large") return;
+        if (!big) return;
         double top2 = hy + 76;
         Line(c, Inset, top2 - 6, w - Inset, top2 - 6, faint, 1);
         var days = d.Days.Take(5).ToArray();

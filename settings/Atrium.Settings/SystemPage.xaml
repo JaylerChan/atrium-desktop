@@ -36,6 +36,11 @@
                             </ComboBox>
                         </StackPanel>
                     </Border>
+                    <local:ToggleTile x:Name="StartupElevatedSwitch"
+                                      Title="Run logon task as administrator"
+                                      SwitchName="Run logon task as administrator"
+                                      Toggled="OnStartupElevatedToggled"
+                                      Note="Starts Atrium elevated on sign-in without UAC prompts and delays 3 seconds for Explorer. Atrium must be running as administrator to change this option." />
                 </StackPanel>
                 <TextBlock x:Name="StartupNote" Style="{StaticResource FootnoteStyle}" Margin="16,8,16,0"
                            Text="Start Atrium when you sign in to Windows. Registry Run is the default; Windows Scheduled Task creates a standard-user logon task without UAC prompts, though some security tools may prompt when creating it." />
@@ -49,21 +54,22 @@
                     <local:ToggleTile x:Name="PeekSwitch" Title="Peek at windows" SwitchName="Peek at windows"
                                       Toggled="OnPeekToggled"
                                       Note="Rest the pointer on a window's picture in the bar's preview to see that window where it is, with the other windows faded." />
-                    <local:ToggleTile x:Name="HideBannersSwitch" Title="Hide system banners" SwitchName="Hide system banners"
-                                      Toggled="OnHideBannersToggled"
-                                      Note="Turns on Windows' Do Not Disturb; notifications still appear as Atrium cards. Restored when turned off or Atrium quits." />
                     <local:ToggleTile x:Name="WinKeySwitch" Title="Win key opens Start menu" SwitchName="Win key opens Start menu"
                                       Toggled="OnWinKeyToggled" />
                     <local:ToggleTile x:Name="WinNumbersSwitch" Title="Win + number opens apps" SwitchName="Win + number opens apps"
                                       Toggled="OnWinNumbersToggled" />
                     <local:ToggleTile x:Name="RemoteVisibleSwitch" Title="Remote control compatibility" SwitchName="Remote control compatibility"
-                                      Toggled="OnRemoteVisibleToggled" />
+                                      Toggled="OnRemoteVisibleToggled"
+                                      Note="Allows remote desktop and screen-capture apps to see Atrium. When enabled, the Dock glass shows the desktop wallpaper, while the Performance Overlay uses live translucent glass over open apps." />
                 </local:ResponsiveGrid>
             </StackPanel>
         </StackPanel>
         <StackPanel x:Name="AdminSection">
             <TextBlock Text="Administrator privileges" Style="{StaticResource SectionStyle}" />
-            <Border Style="{StaticResource TileStyle}">
+            <local:ToggleTile x:Name="AlwaysRunAsAdminSwitch" Title="Always run as administrator"
+                              SwitchName="Always run as administrator" Toggled="OnAlwaysRunAsAdminToggled"
+                              Note="Automatically request UAC elevation when Atrium starts manually as a standard user; sign-in logon task runs silently when elevated." />
+            <Border Style="{StaticResource TileStyle}" Margin="0,12,0,0">
                 <Grid ColumnSpacing="16">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />

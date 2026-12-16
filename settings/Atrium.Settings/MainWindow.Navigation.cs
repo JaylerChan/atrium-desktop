@@ -63,35 +63,49 @@ public sealed partial class MainWindow
     // The navigation's items name their pages (Tag): the bar's parts sit under it, numbered after the others.
     private void OnNavChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (Nav.SelectedItem is ListViewItem { Tag: string tag } && int.TryParse(tag, out int page)) ShowPage(page);
+        if (Nav.SelectedItem is ListViewItem { Tag: string tag } && int.TryParse(tag, out int page) &&
+            page >= 0 && page < _mains.Length)
+        {
+            ShowPage((SettingsPageId)page);
+        }
     }
 
-    private void SelectPage(int page)
+    private void SelectPage(SettingsPageId page)
     {
+        string targetTag = ((int)page).ToString(System.Globalization.CultureInfo.InvariantCulture);
         foreach (object? item in Nav.Items)
-            if (item is ListViewItem { Tag: string tag } li && tag == page.ToString()) { Nav.SelectedItem = li; return; }
+        {
+            if (item is ListViewItem { Tag: string tag } li && tag == targetTag)
+            {
+                Nav.SelectedItem = li;
+                return;
+            }
+        }
+        int index = (int)page;
+        if (index >= 0 && index < _mains.Length) ShowPage(page);
     }
 
     // A page is its workspace part (under the title, with the live preview on the first three) and its
     // inspector part; pages without parameters of their own (system, design, about) take the full width.
-    private void ShowPage(int index)
+    private void ShowPage(SettingsPageId page)
     {
-        if (_page == 8 && index != 8) StopDesignAnimations();
-        _page = index;
+        if (_page == SettingsPageId.DesignLanguage && page != SettingsPageId.DesignLanguage) StopDesignAnimations();
+        _page = page;
+        int index = (int)page;
         for (int i = 0; i < _mains.Length; i++)
         {
             _mains[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
             if (_sides[i] is { } side) side.Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
         }
         PageTitle.Text = PageTitles[index];
-        HeroBlock.Visibility = index < 3 ? Visibility.Visible : Visibility.Collapsed;
-        LoupeToggle.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
-        Loupe.Visibility = index == 0 && LoupeSwitch.IsOn ? Visibility.Visible : Visibility.Collapsed;
+        HeroBlock.Visibility = IsHeroPage(page) ? Visibility.Visible : Visibility.Collapsed;
+        LoupeToggle.Visibility = page == SettingsPageId.Material ? Visibility.Visible : Visibility.Collapsed;
+        Loupe.Visibility = page == SettingsPageId.Material && LoupeSwitch.IsOn ? Visibility.Visible : Visibility.Collapsed;
         // The design page reads wider than a settings page.
         CenterStack.MaxWidth = _mains[index] == DesignStack ? 1280 : 1120;
         ArrangeInspector();
         if (!_windowLoaded) return;
-        ActivatePageAfterLoad(index);
+        ActivatePageAfterLoad(page);
     }
 
     private void ActivateCurrentPageAfterLoad() => ActivatePageAfterLoad(_page);
@@ -101,18 +115,20 @@ public sealed partial class MainWindow
         if (!_windowLoaded) return;
         UpdateHero();
         UpdateCustomSwatch();
-        if (_page == 3) ShowNotifyPreview(false);
-        if (fromLoad && _page == 4) { ShowWidgetMap(); RefreshGallery(); }
-        if (_page == 5)
+        if (_page == SettingsPageId.Notifications) ShowNotifyPreview(false);
+        if (fromLoad && _page == SettingsPageId.Widgets) { ShowWidgetMap(); RefreshGallery(); }
+        if (_page == SettingsPageId.StageManager)
         {
             if (fromLoad) ShowStagePreview(false);
             else StageRenderGlass(StageCanvas.Width, StageCanvas.Height);
         }
-        if (_page >= 10) ShowModulePreview(_page);
+        if (_page == SettingsPageId.PerformanceMonitor) RefreshStatsPreview();
+        if (IsModulePage(_page)) ShowModulePreview(_page);
     }
 
-    private void ActivatePageAfterLoad(int index)
+    private void ActivatePageAfterLoad(SettingsPageId page)
     {
+        int index = (int)page;
         if (_mains[index] == DesignStack)
         {
             BuildDesignPage();
@@ -124,17 +140,36 @@ public sealed partial class MainWindow
             else RefreshGallery();
             ShowWidgetMap();
         }
-        if (_mains[index] == MainNotify) ShowNotifyPreview(true);
+        if (_mains[index] == MainNotify)
+        {
+            ShowNotifyPreview(true);
+            IslandPanel.EnsureModelsLoaded();
+        }
         if (_mains[index] == MainStatus)
         {
             if (ModuleGallery.Children.Count == 0) BuildModuleGallery();
             else RefreshModuleGallery();
         }
-        if (_mains[index] == MainStage) ShowStagePreview(true);
+        if (_mains[index] == MainStage)
+        {
+            ShowStagePreview(true);
+            MainStageFreeze.RefreshFromCore();
+            MainSnapZones.RefreshFromCore();
+        }
         if (_mains[index] == MainDisplays) RefreshDisplays();
         if (_mains[index] == MainSystem) EnsureAdminCard();
         if (_mains[index] == MainMenuBar) RefreshMenuBarPreview();
-        if (index >= 10) EnterModulePage(index);
+        if (_mains[index] == MainStats) RefreshStatsPreview();
+        if (_mains[index] == MainIme) MainImeAssistant.RefreshFromCore();
+        if (_mains[index] == MainWindowEnhance) MainWindowEnhance.RefreshFromCore();
+        if (_mains[index] == MainMemClean) MainMemClean.RefreshStatusFromCore();
+        if (_mains[index] == MainAiUsage) MainAiUsage.RefreshFromCore();
+        if (page == SettingsPageId.Wallpaper)
+        {
+            MainWallpaper.Content ??= new WallpaperPage(this, _client);
+        }
+        if (MainWallpaper.Content is WallpaperPage wallpaper) wallpaper.SetActive(page == SettingsPageId.Wallpaper);
+        if (IsModulePage(page)) EnterModulePage(page);
         else LeaveModulePages();
         ContinuousCorners.Install(_mains[index]);
         // Pages and the inspector are created/reparented lazily; translate the
@@ -145,15 +180,15 @@ public sealed partial class MainWindow
         Loc.Localize(FoldedInspector);
         CenterScroll.ChangeView(null, 0, null, true);
         InspectorScroll.ChangeView(null, 0, null, true);
-        if (index < 3) UpdateHero();
-        if (index == 0) UpdateCustomSwatch();
+        if (IsHeroPage(page)) UpdateHero();
+        if (page == SettingsPageId.Material) UpdateCustomSwatch();
         AnimateIn(_mains[index]);
         if (_sides[index] is { } shown) AnimateIn(shown);
     }
 
     // The inspector: its own column when there is room for the workspace beside it, else folded
     // under the workspace (the groups move, keeping their state).
-    private const double FoldBelow = 900;
+    private const double FoldBelow = 960;
 
     private void OnContentSizeChanged(object sender, SizeChangedEventArgs e)
     {
@@ -177,7 +212,8 @@ public sealed partial class MainWindow
 
     private void ArrangeInspector()
     {
-        bool has = _sides.Length > _page && _sides[_page] != null;
+        int index = (int)_page;
+        bool has = _sides.Length > index && _sides[index] != null;
         InspectorPane.Visibility = has && !_folded ? Visibility.Visible : Visibility.Collapsed;
         FoldedInspector.Visibility = has && _folded ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -196,7 +232,7 @@ public sealed partial class MainWindow
 
     private void OnLoupeToggled(object sender, RoutedEventArgs e)
     {
-        Loupe.Visibility = _page == 0 && LoupeSwitch.IsOn ? Visibility.Visible : Visibility.Collapsed;
+        Loupe.Visibility = _page == SettingsPageId.Material && LoupeSwitch.IsOn ? Visibility.Visible : Visibility.Collapsed;
         if (Loupe.Visibility == Visibility.Collapsed)
         {
             _loupeBrush.ImageSource = null;

@@ -15,7 +15,6 @@ namespace Atrium.Settings;
 // time the page shows. The previews are module scenes: the card, and the stack as it opens.
 public sealed partial class MainWindow
 {
-    private const int NowPlayingPage = 15, StacksPage = 16, LaunchpadPage = 17;
     private static readonly string[] MotionTags = ["off", "subtle", "normal", "vivid"];
     private static readonly int[] StackMaxima = [8, 12, 16, 24];
 
@@ -30,23 +29,23 @@ public sealed partial class MainWindow
     private readonly ObservableCollection<StackItemVm> _stFileVms = [];
     private readonly Dictionary<string, ImageSource?> _stackIconCache = new(StringComparer.OrdinalIgnoreCase);
 
-    private StackPanel ExtrasPage(int page)
+    private StackPanel ExtrasPage(SettingsPageId page)
     {
         BuildExtras();
-        return page switch { NowPlayingPage => _npMain!, StacksPage => _stMain!, _ => _lpMain! };
+        return page switch { SettingsPageId.NowPlaying => _npMain!, SettingsPageId.FileStacks => _stMain!, _ => _lpMain! };
     }
 
-    private StackPanel ExtrasSide(int page)
+    private StackPanel ExtrasSide(SettingsPageId page)
     {
         BuildExtras();
-        return page switch { NowPlayingPage => _npSide!, StacksPage => _stSide!, _ => _lpSide! };
+        return page switch { SettingsPageId.NowPlaying => _npSide!, SettingsPageId.FileStacks => _stSide!, _ => _lpSide! };
     }
 
-    private ModuleScene? ExtrasScene(int page) => page switch
+    private ModuleScene? ExtrasScene(SettingsPageId page) => page switch
     {
-        NowPlayingPage => _npScene ??= new NowPlayingScene(this, _npStage!, _npCanvas!),
-        StacksPage => _stScene ??= new StacksScene(this, _stStage!, _stCanvas!),
-        LaunchpadPage => _lpScene ??= new LaunchpadScene(this, _lpStage!, _lpCanvas!),
+        SettingsPageId.NowPlaying => _npScene ??= new NowPlayingScene(this, _npStage!, _npCanvas!),
+        SettingsPageId.FileStacks => _stScene ??= new StacksScene(this, _stStage!, _stCanvas!),
+        SettingsPageId.Launchpad => _lpScene ??= new LaunchpadScene(this, _lpStage!, _lpCanvas!),
         _ => null,
     };
 
@@ -84,11 +83,11 @@ public sealed partial class MainWindow
         // Each page reads the settings as it shows (they may have changed elsewhere since).
         _npSide.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => { if (_npSide.Visibility == Visibility.Visible) LoadExtras(); });
         _stSide.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => { if (_stSide.Visibility == Visibility.Visible) LoadExtras(); });
-        AddNavItem(NowPlayingPage, "", "Now Playing", "12");
-        AddNavItem(StacksPage, "", "File Stacks", "10"); // the bar's order: the stack sits left of the tray
+        AddNavItem(SettingsPageId.NowPlaying, "", "Now Playing", SettingsPageId.StatusBar);
+        AddNavItem(SettingsPageId.FileStacks, "", "File Stacks", SettingsPageId.StartMenu); // the bar's order: the stack sits left of the tray
         _lpSide.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => { if (_lpSide.Visibility == Visibility.Visible) LoadExtras(); });
         // The bar's order, left to right: the start menu, Launchpad, the stack, then the tray's side.
-        AddNavItem(LaunchpadPage, "\uF0E2", "Launchpad", "10");
+        AddNavItem(SettingsPageId.Launchpad, "\uF0E2", "Launchpad", SettingsPageId.StartMenu);
     }
 
     // A page's picture: a stage the size of the other bar pages', its scene drawn on the canvas.
@@ -118,16 +117,17 @@ public sealed partial class MainWindow
     }
 
     // Beside the bar's other parts in the navigation, after the item tagged `after`.
-    private void AddNavItem(int page, string glyph, string text, string after)
+    private void AddNavItem(SettingsPageId page, string glyph, string text, SettingsPageId after)
     {
         string localized = Loc.T(text);
+        string afterTag = ((int)after).ToString(System.Globalization.CultureInfo.InvariantCulture);
         var item = new ListViewItem
         {
-            Tag = page.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            Tag = ((int)page).ToString(System.Globalization.CultureInfo.InvariantCulture),
             Content = new NavLabel { Glyph = glyph, Text = localized, Sub = true },
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item, localized);
-        int index = Nav.Items.IndexOf(Nav.Items.OfType<ListViewItem>().FirstOrDefault(i => i.Tag as string == after));
+        int index = Nav.Items.IndexOf(Nav.Items.OfType<ListViewItem>().FirstOrDefault(i => i.Tag as string == afterTag));
         Nav.Items.Insert(index < 0 ? Nav.Items.Count : index + 1, item);
     }
 

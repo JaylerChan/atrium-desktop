@@ -95,6 +95,10 @@ public:
     // and the step itself, it returns true to take the step over and run it when it is ready. UI thread.
     using WindowStep = std::function<bool(HWND, std::function<void()>)>;
     static void SetWindowSteps(WindowStep minimizing, WindowStep restoring);
+    using WindowPrepare = std::function<void(HWND, bool onUiThread)>;
+    using ExePrepare = std::function<void(const std::wstring&)>;
+    static void SetBeforeActivateWindow(WindowPrepare prepare);
+    static void SetBeforeLaunchExe(ExePrepare prepare);
     // True means the native close command was queued; the application still
     // owns confirmation, cancellation and close-to-tray behavior.
     static bool CloseWindow(HWND window);

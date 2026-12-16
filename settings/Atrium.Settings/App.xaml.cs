@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.Win32.SafeHandles;
 
@@ -73,10 +74,29 @@ public partial class App : Application
         catch (Exception error) when (error is COMException or InvalidOperationException or ArgumentException) { }
     }
 
+    private Window? _wallpaperWindow;
+
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         Loc.Load(); // also before the single-instance lookup: the title follows the language
         SyncWinUiLanguage();
+        // Small panel for standalone use without starting a second shell or touching its settings.
+        if (Environment.GetCommandLineArgs().Contains("--wallpaper-panel"))
+        {
+            _wallpaperWindow = new Window { Title = Loc.T("Live wallpaper") + " · Atrium" };
+            var page = new WallpaperPage(_wallpaperWindow) { Margin = new Thickness(28), MaxWidth = 980 };
+            _wallpaperWindow.Content = new Microsoft.UI.Xaml.Controls.ScrollViewer { Content = page };
+            var panel = _wallpaperWindow.AppWindow;
+            panel.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "atrium.ico"));
+            if (DisplayArea.GetFromWindowId(panel.Id, DisplayAreaFallback.Primary) is { } display)
+            {
+                var work = display.WorkArea;
+                int width = Math.Min(1020, work.Width * 9 / 10), height = Math.Min(960, work.Height * 9 / 10);
+                panel.MoveAndResize(new Windows.Graphics.RectInt32(work.X + (work.Width - width) / 2, work.Y + (work.Height - height) / 2, width, height));
+            }
+            _wallpaperWindow.Activate();
+            return;
+        }
         // Single instance: a second launch (tray menu, double click) brings the
         // existing window to the front instead of opening another one.
         string mutexName = @"Local\Atrium.Settings" + (ThemeOverride == null ? "" : "." + ThemeOverride);
@@ -148,25 +168,31 @@ public partial class App : Application
         if (i < 0 || i + 1 >= args.Length) return null;
         return args[i + 1] switch
         {
-            "material" => 0,
-            "shape" => 1,
-            "dock" => 2,
-            "notify" => 3,
-            "widgets" => 4,
-            "stage" => 5,
-            "displays" => 6,
-            "system" => 7,
-            "design" => 8,
-            "about" => 9,
-            "start" => 10,
-            "tray" => 11,
-            "status" => 12,
-            "clock" => 13,
-            "nowplaying" => 15,
-            "stacks" => 16,
-            "launchpad" => 17,
-            "menubar" => 18,
-            "ime" => 14,
+            "material" => (int)SettingsPageId.Material,
+            "shape" => (int)SettingsPageId.Shape,
+            "dock" => (int)SettingsPageId.Dock,
+            "notify" => (int)SettingsPageId.Notifications,
+            "widgets" => (int)SettingsPageId.Widgets,
+            "stage" => (int)SettingsPageId.StageManager,
+            "displays" => (int)SettingsPageId.Displays,
+            "system" => (int)SettingsPageId.System,
+            "design" => (int)SettingsPageId.DesignLanguage,
+            "about" => (int)SettingsPageId.About,
+            "start" => (int)SettingsPageId.StartMenu,
+            "tray" => (int)SettingsPageId.Tray,
+            "status" => (int)SettingsPageId.StatusBar,
+            "clock" => (int)SettingsPageId.Clock,
+            "nowplaying" => (int)SettingsPageId.NowPlaying,
+            "stacks" => (int)SettingsPageId.FileStacks,
+            "launchpad" => (int)SettingsPageId.Launchpad,
+            "menubar" => (int)SettingsPageId.MenuBar,
+            "stats" => (int)SettingsPageId.PerformanceMonitor,
+            "windowenhance" => (int)SettingsPageId.WindowEnhance,
+            "memclean" => (int)SettingsPageId.MemoryCleaner,
+            "aiusage" => (int)SettingsPageId.AiUsage,
+            "wallpaper" => (int)SettingsPageId.Wallpaper,
+            "ime" => (int)SettingsPageId.InputMethod,
+            "transit" => (int)SettingsPageId.Notifications,
             _ => null,
         };
     }

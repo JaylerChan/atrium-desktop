@@ -34,6 +34,9 @@ public sealed partial class MainWindow
         new("reminders", "medium", Loc.T("Reminders"), Loc.T("Check off completed items"), "Productivity"),
         new("photos", "small", Loc.T("Photos"), Loc.T("One from your Pictures folder"), "Photos"),
         new("photos", "medium", Loc.T("Photos"), Loc.T("Changes every 10 minutes"), "Photos"),
+        new("photos", "large", Loc.T("Photos"), Loc.T("Large frame"), "Photos"),
+        new("photos", "xlarge", Loc.T("Photos"), Loc.T("3×3 extra large frame"), "Photos"),
+        new("photos", "xxlarge", Loc.T("Photos"), Loc.T("4×4 giant frame"), "Photos"),
         new("battery", "small", Loc.T("Battery"), Loc.T("Battery ring"), "System"),
         new("system", "small", Loc.T("System monitor"), Loc.T("CPU, memory and disk"), "System"),
         new("system", "medium", Loc.T("System monitor"), Loc.T("Three rings"), "System"),
@@ -113,10 +116,17 @@ public sealed partial class MainWindow
         stage.SizeChanged += (_, _) => RenderGalleryCard(preview);
         var name = new TextBlock
         {
-            Text = c.Name + " · " + Loc.T(c.Size switch { "small" => "Small", "medium" => "Medium", _ => "Large" }),
+            Text = c.Name + " · " + Loc.T(c.Size switch
+            {
+                "small" => "Small",
+                "medium" => "Medium",
+                "xlarge" => "Extra large (3×3)",
+                "xxlarge" => "Giant (4×4)",
+                _ => "Large",
+            }),
             Style = (Style)Application.Current.Resources["RowTitleStyle"],
             Margin = new Thickness(4, 0, 4, 2),
-            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.Wrap,
         };
         var body = new StackPanel { Spacing = 10, Children = { stage, name } };
         var button = new Button
@@ -134,8 +144,14 @@ public sealed partial class MainWindow
         };
         button.PointerEntered += (_, _) => button.Translation = new Vector3(0, -2, 0);
         button.PointerExited += (_, _) => button.Translation = Vector3.Zero;
-        AutomationProperties.SetName(button, c.Size == "small" ? Loc.F("Add {0} (small)", c.Name)
-            : c.Size == "medium" ? Loc.F("Add {0} (medium)", c.Name) : Loc.F("Add {0} (large)", c.Name));
+        AutomationProperties.SetName(button, c.Size switch
+        {
+            "small" => Loc.F("Add {0} (small)", c.Name),
+            "medium" => Loc.F("Add {0} (medium)", c.Name),
+            "xlarge" => Loc.F("Add {0} (extra large)", c.Name),
+            "xxlarge" => Loc.F("Add {0} (giant)", c.Name),
+            _ => Loc.F("Add {0} (large)", c.Name),
+        });
         ToolTipService.SetToolTip(button, c.Note);
         button.Click += (_, _) => OnWidgetCardClick(button, c);
         return button;

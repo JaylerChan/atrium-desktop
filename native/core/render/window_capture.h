@@ -31,10 +31,13 @@ public:
     WindowFrameCapturer& operator=(const WindowFrameCapturer&) = delete;
 
     bool Capture(HWND window, HANDLE stopEvent, DWORD timeoutMs, CapturedWindowFrame& out, HRESULT* hrOut = nullptr);
+    bool HasDevice() const noexcept { return d3dDevice_ != nullptr; }
+    bool HasStaging() const noexcept { return staging_ != nullptr; }
+    void ReleaseStagingAndTrim();
+    void ResetDevice();
 
 private:
     bool EnsureDevice(HRESULT* hrOut);
-    void ResetDevice();
     bool CheckDeviceHr(HRESULT hr, HRESULT* hrOut);
     bool EnsureStaging(int width, int height, DXGI_FORMAT format, HRESULT* hrOut);
     bool ReadFrame(ABI::Windows::Graphics::Capture::IDirect3D11CaptureFrame* frame, HWND window, CapturedWindowFrame& out, HRESULT* hrOut);

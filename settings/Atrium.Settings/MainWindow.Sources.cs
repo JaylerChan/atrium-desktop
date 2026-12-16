@@ -140,9 +140,20 @@ public sealed partial class MainWindow
     internal BarSettings CurrentSettings => _session.Draft;
 
     private SliderTile? _notifyDurationTile;
+    private SliderTile? _islandPreviewTile;
 
     private void InitSources()
     {
+        _islandPreviewTile = new SliderTile { Flat = true };
+        _islandPreviewTile.Configure(Loc.T("Island preview duration"), 2, 15, 1, "s");
+        _islandPreviewTile.UserValueChanged += v =>
+        {
+            if (_loading) return;
+            CurrentSettings.IslandPreviewSeconds = Math.Clamp((int)Math.Round(v), 2, 15);
+            Changed();
+        };
+        IslandOptionsRows.Children.Add(_islandPreviewTile);
+
         _notifyDurationTile = new SliderTile { Flat = true };
         _notifyDurationTile.Configure(Loc.T("Popup duration"), 3, 31, 1, "s", Loc.T("Always"));
         _notifyDurationTile.UserValueChanged += v =>
@@ -201,6 +212,7 @@ public sealed partial class MainWindow
 
     private void RefreshSources()
     {
+        _islandPreviewTile?.SetValue(CurrentSettings.IslandPreviewSeconds);
         _notifyDurationTile?.SetValue(CurrentSettings.NotifyAlways ? 31 : CurrentSettings.NotifyTimeout);
         foreach (var vm in _sources) vm.Refresh();
     }

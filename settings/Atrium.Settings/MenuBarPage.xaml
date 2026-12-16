@@ -57,7 +57,7 @@
                                         <Image Source="{x:Bind Icon, Mode=OneWay}" Width="36" Height="36" />
                                     </Grid>
                                     <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="{x:Bind Title, Mode=OneWay}"
-                                               Style="{StaticResource RowTitleStyle}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                               Style="{StaticResource RowTitleStyle}" TextWrapping="Wrap" />
                                     <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
                                         <Button Style="{StaticResource IconButtonStyle}" Click="{x:Bind MoveUp}"
                                                 IsEnabled="{x:Bind CanUp, Mode=OneWay}" AutomationProperties.Name="{x:Bind UpName}"

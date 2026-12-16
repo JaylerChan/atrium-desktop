@@ -20,6 +20,7 @@ add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/W4;/WX;/permissive-;/utf-8;/DUNI
 include(GoogleTest)
 add_executable(atrium_unit_tests
     gtest_mta_env.cpp
+    ai_usage_monitor.cpp
     app_catalog_rules.cpp
     bar_edge.cpp
     bar_shutdown.cpp
@@ -32,11 +33,13 @@ add_executable(atrium_unit_tests
     glass_present_retry.cpp
     hibernate_status.cpp
     hover_wave.cpp
+    ime_assistant.cpp
     ime_status.cpp
     launchpad_categories.cpp
     launchpad_model.cpp
     list_scroll.cpp
     media_model.cpp
+    memory_cleaner.cpp
     messengers.cpp
     music_bars.cpp
     near_hover.cpp
@@ -45,11 +48,13 @@ add_executable(atrium_unit_tests
     parsers.cpp
     persistence_recovery.cpp
     power_card_hit.cpp
+    process_freezer.cpp
     quick_toggles.cpp
     quiet_profile.cpp
     search_query_tests.cpp
     shell_launch.cpp
     shell_taskbar.cpp
+    snap_zones.cpp
     stage_displays.cpp
     stage_excluded.cpp
     stage_scroll.cpp
@@ -68,6 +73,7 @@ add_executable(atrium_unit_tests
     widget_refresh.cpp
     win_key.cpp
     win32_path.cpp
+    window_enhance.cpp
     window_snapshot.cpp)
 target_link_libraries(atrium_unit_tests PRIVATE atrium_core_lib GTest::gtest_main)
 gtest_discover_tests(atrium_unit_tests

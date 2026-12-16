@@ -192,7 +192,7 @@ public:
     void Show(RECT rect, bool activate, POINT anchor, bool pop = true,
               bool raiseTopmost = true); // pop: false appears in place (a hand-over from another popup)
     void Move(RECT rect, bool keepZOrder = false);
-    void RaiseTopmost();
+    void RaiseTopmost(bool forceBounce = false);
     // Only `dip` (content coordinates) and the shadow margin round it are on screen and take
     // clicks, which elsewhere reach the windows below; an empty rectangle: the whole window. A
     // popup whose pieces change size inside a window that does not (the start menu).
@@ -215,6 +215,7 @@ public:
     // No glass at all: the content alone, transparent where nothing is drawn (Stage Manager's
     // strip, a widget with its own opaque face). May change while shown: the glass layer goes or comes.
     void SetGlassless(bool on);
+    void SetClickThrough(bool on);
     // Separate pieces of glass (content DIP), back to front; empty: the whole
     // content with the radius. Published to the glass when they change.
     void SetShapes(const std::vector<ShapeDip>& shapes, bool animating = false);
@@ -228,7 +229,7 @@ public:
 private:
     friend class Canvas;
     static LRESULT CALLBACK Proc(HWND, UINT, WPARAM, LPARAM);
-    bool HandleFrameMessage(UINT m, WPARAM w);
+    bool HandleFrameMessage(UINT m, WPARAM w, LPARAM l);
     bool HandleMouse(UINT m, LPARAM& l);
     void Paint();      // the frame now, unless one is being drawn: then the one after
     void PaintFrame();
@@ -275,9 +276,16 @@ private:
     bool releaseResize_ = false;
     unsigned presentGen_ = 0;
     double paintMs_ = 0;
+    int64_t frameWantQpc_ = 0;
+    int64_t pendingPumpPostQpc_ = 0;
+    double dwmWaitMs_ = 0;
+    double queueWaitMs_ = 0;
+    double prepMs_ = 0;
+    double presentMs_ = 0;
     // An animation's frames, logged when it ends (smoothness checks).
     struct Burst {
         double start = 0, last = 0, maxGap = 0, maxPaint = 0;
+        double maxDwmWait = 0, maxQueueWait = 0, maxPrep = 0, maxPresent = 0;
         int frames = 0;
     } burst_;
     double shownMs_ = 0;

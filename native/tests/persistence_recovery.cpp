@@ -187,6 +187,19 @@ TEST(PersistenceRecoveryTest, SettingsCorruptAndFuture)
     EXPECT_TRUE(atrium::SaveSettingsTo(cfg.wstring(), startupModeFlipped, &error, {}, &startupChanged))
         << "SaveSettingsTo clears startupChanged when startupMode is unchanged";
     EXPECT_FALSE(startupChanged) << "SaveSettingsTo clears startupChanged when startupMode is unchanged";
+    startupModeFlipped.startupElevated = true;
+    EXPECT_TRUE(atrium::SaveSettingsTo(cfg.wstring(), startupModeFlipped, &error, {}, &startupChanged))
+        << "SaveSettingsTo reports startupChanged when startupElevated changes in task mode";
+    EXPECT_TRUE(startupChanged) << "SaveSettingsTo reports startupChanged when startupElevated changes in task mode";
+    startupModeFlipped.startupMode = L"run";
+    startupModeFlipped.startupElevated = false;
+    EXPECT_TRUE(atrium::SaveSettingsTo(cfg.wstring(), startupModeFlipped, &error, {}, &startupChanged))
+        << "SaveSettingsTo baseline for startupElevated in run mode";
+    startupModeFlipped.startupElevated = true;
+    EXPECT_TRUE(atrium::SaveSettingsTo(cfg.wstring(), startupModeFlipped, &error, {}, &startupChanged))
+        << "SaveSettingsTo ignores startupElevated changes in run mode";
+    EXPECT_FALSE(startupChanged) << "SaveSettingsTo ignores startupElevated changes in run mode";
+    startupModeFlipped.startupMode = L"task";
     atrium::Settings disabledModeFlipped = startupModeFlipped;
     disabledModeFlipped.startOnLogin = false;
     EXPECT_TRUE(atrium::SaveSettingsTo(cfg.wstring(), disabledModeFlipped, &error, {}, &startupChanged))
@@ -714,6 +727,15 @@ TEST(PersistenceRecoveryTest, LogonTaskDecisions)
         << "task mode migrates Run entry to logon task";
     EXPECT_TRUE(SamePlan(PlanStartupChange({exe, exeAltCase, {}, false, true}, true, StartupMode::Task), {true, false, false, false, false}))
         << "task mode is a no-op when own task already exists";
+    EXPECT_TRUE(SamePlan(PlanStartupChange({exe, exeAltCase, {}, false, true, true, false, true}, true, StartupMode::Task, true, false),
+                         {true, false, false, false, true}))
+        << "task mode recreates own task when elevating";
+    EXPECT_TRUE(SamePlan(PlanStartupChange({exe, exeAltCase, {}, false, true, true, true, true}, true, StartupMode::Task, false, true),
+                         {true, false, false, false, false}))
+        << "preserveHigherRunLevel keeps an existing elevated task unchanged";
+    EXPECT_TRUE(SamePlan(PlanStartupChange({exe, exeAltCase, {}, false, true, true, true, false}, true, StartupMode::Task, false, true),
+                         {true, false, false, false, true}))
+        << "task mode recreates own task when logon delay is missing";
     EXPECT_TRUE(SamePlan(PlanStartupChange({exe, otherExe, cmd, true, true}, true, StartupMode::Task), {true, false, false, true, true}))
         << "task mode replaces other install task and removes Run";
     EXPECT_TRUE(SamePlan(PlanStartupChange({exe, {}, {}, false, false}, true, StartupMode::Task), {false, false, false, false, false}))

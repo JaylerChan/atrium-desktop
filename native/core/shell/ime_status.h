@@ -39,6 +39,9 @@ struct ImeStatus {
     bool upper = false;     // Shift held or CapsLock on: latin letters are capital
     bool caps = false;      // CapsLock's toggle, read on the UI thread (it latches: always news)
     bool reliable = true;   // both control messages came back; false: this read got nothing
+    DWORD openStatusRaw = 0;
+    DWORD conversionModeRaw = 0;
+    HWND focusHwnd = nullptr;
     bool Empty() const { return layout == 0; }
 
     bool Latin() const { return !ime || !open || !native; }
@@ -91,7 +94,7 @@ bool ImeShouldWakeOnKey(DWORD vk, bool down, bool switchModifierDown, bool synth
 // the conversion state comes from the window's default IME window, which
 // belongs to the foreground thread and may be hung, so its two control
 // messages carry a deadline. `askIme` false reads the identity alone.
-ImeStatus QueryImeStatus(HWND foreground, bool askIme = true);
+ImeStatus QueryImeStatus(HWND foreground, bool askIme = true, UINT timeoutMs = 120);
 
 // The events that may have changed the state: the foreground changing, the IME
 // window showing or hiding, and the keys that switch it (Shift, CapsLock,
@@ -105,6 +108,7 @@ class ImeWatcher {
 public:
     struct Sample {
         HWND foreground = nullptr; // the window in front (what announces)
+        HWND focus = nullptr;      // focused child window in foreground thread
         ImeStatus status;
     };
 
@@ -116,6 +120,8 @@ public:
     // CapsLock's latch: flipped by the hook on each press, read again from the foreground thread's
     // queue when the foreground changes (a press the hook missed: the lock screen, UAC).
     bool CapsLock() const { return caps_.load(); }
+    void SetDetectionTimeoutMs(UINT ms);
+    void RequestRefresh() { Wake(); }
     // The input method entry's click, done on the worker: an IME between Chinese and English (its
     // native mode), else the next input language, for the window in front; then a read.
     void Toggle();
@@ -132,6 +138,7 @@ private:
     std::atomic<bool> stop_{false};
     std::atomic<bool> toggle_{false}; // a click waits for the worker
     std::atomic<bool> caps_{false}; // the latch (hook flips on VK_CAPITAL, worker resyncs on foreground change)
+    std::atomic<UINT> timeoutMs_{120};
     bool capsDown_ = false;         // ignores VK_CAPITAL auto-repeat
     HWINEVENTHOOK foreground_ = nullptr;
     HWINEVENTHOOK ime_ = nullptr;

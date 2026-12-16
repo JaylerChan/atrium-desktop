@@ -137,8 +137,11 @@ void FramePump::Run()
                 return;
             due.swap(wanting_);
         }
+        LARGE_INTEGER postQpc{};
+        QueryPerformanceCounter(&postQpc);
+        static_assert(sizeof(LPARAM) >= sizeof(int64_t));
         for (HWND h : due)
-            PostMessageW(h, WM_SURFACE_FRAME, 0, 0);
+            PostMessageW(h, WM_SURFACE_FRAME, 0, static_cast<LPARAM>(postQpc.QuadPart));
         due.clear();
     }
 }

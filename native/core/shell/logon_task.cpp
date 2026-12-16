@@ -76,7 +76,7 @@ winrt::com_ptr<ITaskFolder> RootFolder()
     return ConnectTaskService(service, folder) ? folder : nullptr;
 }
 
-bool ConfigureLogonTask(ITaskDefinition* def, const std::wstring& sid, const std::wstring& exe)
+bool ConfigureLogonTask(ITaskDefinition* def, const std::wstring& sid, const std::wstring& exe, bool elevated)
 {
     winrt::com_ptr<IRegistrationInfo> reg;
     winrt::com_ptr<IPrincipal> principal;
@@ -87,11 +87,12 @@ bool ConfigureLogonTask(ITaskDefinition* def, const std::wstring& sid, const std
     winrt::com_ptr<IAction> action;
     if (FAILED(def->get_RegistrationInfo(reg.put())) || FAILED(reg->put_Description(Bstr(L"Starts Atrium when you sign in.").b)) ||
         FAILED(def->get_Principal(principal.put())) || FAILED(principal->put_UserId(Bstr(sid).b)) ||
-        FAILED(principal->put_LogonType(TASK_LOGON_INTERACTIVE_TOKEN)) || FAILED(principal->put_RunLevel(TASK_RUNLEVEL_LUA)) ||
+        FAILED(principal->put_LogonType(TASK_LOGON_INTERACTIVE_TOKEN)) ||
+        FAILED(principal->put_RunLevel(elevated ? TASK_RUNLEVEL_HIGHEST : TASK_RUNLEVEL_LUA)) ||
         FAILED(def->get_Triggers(triggers.put())) || FAILED(triggers->Create(TASK_TRIGGER_LOGON, trigger.put())))
         return false;
     auto logon = trigger.try_as<ILogonTrigger>();
-    if (!logon || FAILED(logon->put_Enabled(VARIANT_TRUE)) || FAILED(logon->put_UserId(Bstr(sid).b)))
+    if (!logon || FAILED(logon->put_Enabled(VARIANT_TRUE)) || FAILED(logon->put_UserId(Bstr(sid).b)) || FAILED(logon->put_Delay(Bstr(L"PT3S").b)))
         return false;
     if (FAILED(def->get_Settings(settings.put())) || FAILED(settings->put_MultipleInstances(TASK_INSTANCES_IGNORE_NEW)) ||
         FAILED(settings->put_DisallowStartIfOnBatteries(VARIANT_FALSE)) || FAILED(settings->put_StopIfGoingOnBatteries(VARIANT_FALSE)) ||
@@ -108,7 +109,7 @@ bool ConfigureLogonTask(ITaskDefinition* def, const std::wstring& sid, const std
     return exec && SUCCEEDED(exec->put_Path(Bstr(exe).b));
 }
 
-bool RegisterLogonTask(const std::wstring& exe)
+bool RegisterLogonTask(const std::wstring& exe, bool elevated)
 {
     ComScope com;
     const std::wstring sid = UserSid();
@@ -123,7 +124,7 @@ bool RegisterLogonTask(const std::wstring& exe)
         Log(L"startup: could not connect to Task Scheduler for logon task");
         return false;
     }
-    if (!ConfigureLogonTask(def.get(), sid, exe)) {
+    if (!ConfigureLogonTask(def.get(), sid, exe, elevated)) {
         Log(L"startup: could not configure logon task definition");
         return false;
     }
@@ -133,7 +134,10 @@ bool RegisterLogonTask(const std::wstring& exe)
     const HRESULT hr = folder->RegisterTaskDefinition(Bstr(TaskName(sid)).b, def.get(), TASK_CREATE_OR_UPDATE, none, none, TASK_LOGON_INTERACTIVE_TOKEN, none,
                                                       registered.put());
     if (FAILED(hr)) {
-        Log(L"startup: the logon task could not be registered (0x%08X)", unsigned(hr));
+        if (elevated && hr == E_ACCESSDENIED)
+            Log(L"startup: elevated logon task requires running Atrium as administrator (0x%08X)", unsigned(hr));
+        else
+            Log(L"startup: the logon task could not be registered (0x%08X)", unsigned(hr));
         return false;
     }
     return true;
@@ -154,7 +158,7 @@ bool ShouldSyncStartupOnLaunch(bool development, bool registeredNow, bool startO
     return !development && registeredNow && startOnLogin && !startupTurnedOff;
 }
 
-StartupPlan PlanStartupChange(const StartupState& state, bool enabled, StartupMode mode)
+StartupPlan PlanStartupChange(const StartupState& state, bool enabled, StartupMode mode, bool elevated, bool preserveHigherRunLevel)
 {
     if (state.exe.empty() || !state.taskReadOk)
         return {};
@@ -172,7 +176,9 @@ StartupPlan PlanStartupChange(const StartupState& state, bool enabled, StartupMo
     if (mode == StartupMode::Task) {
         if (!state.runReadOk)
             return {};
-        return {.ok = true, .removeTask = false, .writeRun = false, .deleteRun = state.hasRunValue, .createTask = !ownTask};
+        const bool targetElevated = elevated || (preserveHigherRunLevel && state.taskElevated);
+        const bool taskMatches = ownTask && state.taskElevated == targetElevated && state.taskHasDelay;
+        return {.ok = true, .removeTask = false, .writeRun = false, .deleteRun = state.hasRunValue, .createTask = !taskMatches};
     }
     return {.ok = true,
             .removeTask = !state.taskProgram.empty(),
@@ -185,6 +191,8 @@ namespace {
 struct TaskQuery {
     std::wstring program;
     bool readOk = false;
+    bool elevated = false;
+    bool hasDelay = false;
 };
 
 TaskQuery QueryLogonTask()
@@ -197,7 +205,7 @@ TaskQuery QueryLogonTask()
     winrt::com_ptr<IRegisteredTask> task;
     const HRESULT hr = folder->GetTask(Bstr(TaskName(sid)).b, task.put());
     if (hr == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) || hr == HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND))
-        return {{}, true};
+        return {{}, true, false, false};
     winrt::com_ptr<ITaskDefinition> definition;
     winrt::com_ptr<IActionCollection> actions;
     winrt::com_ptr<IAction> action;
@@ -212,7 +220,24 @@ TaskQuery QueryLogonTask()
     SysFreeString(path);
     if (result.size() >= 2 && result.front() == L'"' && result.back() == L'"')
         result = result.substr(1, result.size() - 2);
-    return {std::move(result), true};
+    bool elevated = false;
+    winrt::com_ptr<IPrincipal> principal;
+    TASK_RUNLEVEL_TYPE runLevel = TASK_RUNLEVEL_LUA;
+    if (SUCCEEDED(definition->get_Principal(principal.put())) && principal && SUCCEEDED(principal->get_RunLevel(&runLevel)))
+        elevated = (runLevel == TASK_RUNLEVEL_HIGHEST);
+    bool hasDelay = false;
+    winrt::com_ptr<ITriggerCollection> triggers;
+    winrt::com_ptr<ITrigger> trigger;
+    if (SUCCEEDED(definition->get_Triggers(triggers.put())) && triggers && SUCCEEDED(triggers->get_Item(1, trigger.put())) && trigger) {
+        if (auto logon = trigger.try_as<ILogonTrigger>()) {
+            BSTR delay = nullptr;
+            if (SUCCEEDED(logon->get_Delay(&delay)) && delay) {
+                hasDelay = SysStringLen(delay) > 0;
+                SysFreeString(delay);
+            }
+        }
+    }
+    return {std::move(result), true, elevated, hasDelay};
 }
 } // namespace
 
@@ -232,7 +257,7 @@ bool RemoveLogonTask()
     return false;
 }
 
-bool UpdateLogonTask(bool startOnLogin, StartupMode mode)
+bool UpdateLogonTask(bool startOnLogin, StartupMode mode, bool elevated, bool preserveHigherRunLevel)
 {
     if (IsDevelopmentBuild())
         return true;
@@ -254,13 +279,18 @@ bool UpdateLogonTask(bool startOnLogin, StartupMode mode)
         .hasRunValue = read == ERROR_SUCCESS,
         .runReadOk = read == ERROR_SUCCESS || read == ERROR_FILE_NOT_FOUND || read == ERROR_PATH_NOT_FOUND,
         .taskReadOk = taskQuery.readOk,
+        .taskElevated = taskQuery.elevated,
+        .taskHasDelay = taskQuery.hasDelay,
     };
-    const StartupPlan plan = PlanStartupChange(state, startOnLogin, mode);
+    const bool targetElevated = elevated || (preserveHigherRunLevel && state.taskElevated);
+    const StartupPlan plan = PlanStartupChange(state, startOnLogin, mode, elevated, preserveHigherRunLevel);
     if (!plan.ok) {
         Log(L"startup: skipped logon update because existing startup entries belong to another install or could not be read");
         return false;
     }
-    if (plan.createTask && !RegisterLogonTask(state.exe))
+    if (plan.createTask && !RegisterLogonTask(state.exe, targetElevated))
+        return false;
+    if (plan.removeTask && !RemoveLogonTask())
         return false;
     if (plan.writeRun) {
         const std::wstring command = L"\"" + state.exe + L"\"";
@@ -270,8 +300,6 @@ bool UpdateLogonTask(bool startOnLogin, StartupMode mode)
             return false;
         }
     }
-    if (plan.removeTask && !RemoveLogonTask())
-        return false;
     if (plan.deleteRun) {
         const LSTATUS result = RegDeleteKeyValueW(HKEY_CURRENT_USER, kRunKey, L"Atrium");
         if (result != ERROR_SUCCESS && result != ERROR_FILE_NOT_FOUND) {
@@ -282,9 +310,12 @@ bool UpdateLogonTask(bool startOnLogin, StartupMode mode)
     return true;
 }
 
-bool UpdateLogonTask(bool startOnLogin, const std::wstring& mode) { return UpdateLogonTask(startOnLogin, ParseStartupMode(mode)); }
+bool UpdateLogonTask(bool startOnLogin, const std::wstring& mode, bool elevated, bool preserveHigherRunLevel)
+{
+    return UpdateLogonTask(startOnLogin, ParseStartupMode(mode), elevated, preserveHigherRunLevel);
+}
 
-bool SetStartOnLogin(bool enabled, StartupMode mode) { return UpdateLogonTask(enabled, mode); }
+bool SetStartOnLogin(bool enabled, StartupMode mode, bool elevated) { return UpdateLogonTask(enabled, mode, elevated, false); }
 
 bool StartupTurnedOff()
 {

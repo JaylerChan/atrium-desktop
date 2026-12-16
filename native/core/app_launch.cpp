@@ -6,6 +6,7 @@
 #include "localization.h"
 #include "log.h"
 #include "settings.h"
+#include "shell/agent_monitor.h"
 #include "shell/app_registration.h"
 #include "shell/desktop_agent_host.h"
 #include "shell/logon_task.h"
@@ -155,6 +156,7 @@ void OpenSettingsImpl(const wchar_t* page, bool showErrorUi)
         if (GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES)
             continue;
         // The settings app keeps a single instance itself and activates it; fail closed if delegation fails.
+        AllowSetForegroundWindow(ASFW_ANY);
         LaunchRequest req;
         req.target = exe;
         req.parameters = args;
@@ -194,14 +196,16 @@ std::thread StartLogonUpdate(const Settings& settings)
     if (!ShouldSyncStartupOnLaunch(IsDevelopmentBuild(), IsRegisteredApplication(ExeDir()), settings.startOnLogin,
                                    ParseStartupMode(settings.startupMode) == StartupMode::Run && StartupTurnedOff()))
         return {};
-    return std::thread([mode = settings.startupMode] {
-        if (!UpdateLogonTask(true, mode))
+    return std::thread([mode = settings.startupMode, elevated = settings.startupElevated] {
+        if (!UpdateLogonTask(true, mode, elevated, true))
             Log(L"startup: could not update the Windows logon entry");
     });
 }
 
 std::optional<int> HandleLaunchCommand(const CoreLaunchOptions& launch, HINSTANCE instance)
 {
+    if (launch.agentHook)
+        return RunAgentHookClient(launch.agentHookTool, launch.agentHookEvent);
     if (launch.uninstall) {
         if (MessageBoxW(nullptr, Tr(L"Uninstall Atrium? Your personal settings and desktop widget layout will be kept."), L"Atrium",
                         MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND) != IDYES)

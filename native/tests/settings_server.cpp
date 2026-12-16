@@ -330,4 +330,64 @@ TEST(SettingsServerTest, PostsReadyMessage)
     EXPECT_TRUE(state.readyWhenReceived) << "SettingsServer::Ready() is true when WM_ATRIUM_SERVER_READY arrives";
 }
 
+TEST(SettingsServerTest, RoutesWallpaperRpcToIslandHandler)
+{
+    TempDir temp(L"atrium-wallpaper-rpc-test-");
+    const fs::path cfgPath = temp.path / L"settings.json";
+    atrium::Settings initial;
+    ASSERT_TRUE(atrium::SaveSettingsTo(cfgPath.wstring(), initial)) << "seed initial temp settings.json";
+
+    const std::wstring pipeName = L"\\\\.\\pipe\\Atrium.Core.WallpaperTest." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(GetTickCount64());
+    atrium::SettingsServer server(nullptr, initial, pipeName, cfgPath.wstring());
+    std::wstring seenOp;
+    std::wstring seenAction;
+    server.onIslandRpc = [&](const std::wstring& op, const json::JsonObject& req) -> std::wstring {
+        seenOp = op;
+        seenAction = std::wstring(req.GetNamedString(L"action", L""));
+        return L"{\"op\":\"ok\"}";
+    };
+    ASSERT_TRUE(WaitForServerReady(server)) << "SettingsServer becomes ready";
+
+    HandleCloser client;
+    client.handle = ConnectTestPipe(pipeName);
+    ASSERT_NE(client.handle, INVALID_HANDLE_VALUE) << "connects to SettingsServer test pipe";
+
+    json::JsonObject req;
+    req.SetNamedValue(L"op", json::JsonValue::CreateStringValue(L"wallpaper-exec"));
+    req.SetNamedValue(L"action", json::JsonValue::CreateStringValue(L"--pause"));
+    json::JsonObject reply{nullptr};
+    ASSERT_TRUE(Transact(client.handle, req, reply)) << "wallpaper-exec request receives reply";
+    EXPECT_EQ(reply.GetNamedString(L"op", L""), L"ok");
+    EXPECT_EQ(seenOp, L"wallpaper-exec");
+    EXPECT_EQ(seenAction, L"--pause");
+}
+
+TEST(SettingsServerTest, RoutesStageRpcToIslandHandler)
+{
+    TempDir temp(L"atrium-stage-rpc-test-");
+    const fs::path cfgPath = temp.path / L"settings.json";
+    atrium::Settings initial;
+    ASSERT_TRUE(atrium::SaveSettingsTo(cfgPath.wstring(), initial)) << "seed initial temp settings.json";
+
+    const std::wstring pipeName = L"\\\\.\\pipe\\Atrium.Core.StageTest." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(GetTickCount64());
+    atrium::SettingsServer server(nullptr, initial, pipeName, cfgPath.wstring());
+    std::wstring seenOp;
+    server.onIslandRpc = [&](const std::wstring& op, const json::JsonObject&) -> std::wstring {
+        seenOp = op;
+        return L"{\"op\":\"ok\",\"items\":[]}";
+    };
+    ASSERT_TRUE(WaitForServerReady(server)) << "SettingsServer becomes ready";
+
+    HandleCloser client;
+    client.handle = ConnectTestPipe(pipeName);
+    ASSERT_NE(client.handle, INVALID_HANDLE_VALUE) << "connects to SettingsServer test pipe";
+
+    json::JsonObject req;
+    req.SetNamedValue(L"op", json::JsonValue::CreateStringValue(L"stage-freeze-list"));
+    json::JsonObject reply{nullptr};
+    ASSERT_TRUE(Transact(client.handle, req, reply)) << "stage-freeze-list request receives reply";
+    EXPECT_EQ(reply.GetNamedString(L"op", L""), L"ok");
+    EXPECT_EQ(seenOp, L"stage-freeze-list");
+}
+
 } // namespace

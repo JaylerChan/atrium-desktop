@@ -51,6 +51,12 @@ add_library(atrium_core_lib STATIC
     settings_io.cpp
     settings_server.cpp
     localization.cpp
+    shell/ime_assistant.cpp
+    shell/ime_assistant_config.cpp
+    shell/ime_caret_tracker.cpp
+    shell/ime_cursor_theme.cpp
+    shell/ime_engine.cpp
+    shell/ime_rules.cpp
     shell/ime_status.cpp
     shell/keyboard_hook.cpp
     shell/pipe_io.cpp
@@ -93,6 +99,7 @@ add_library(atrium_core_lib STATIC
     shell/launchpad_categories.cpp
     shell/launchpad_order.cpp
     shell/displays.cpp
+    shell/cover_geometry.cpp
     shell/desktop_agent_client.cpp
     shell/desktop_agent_host.cpp
     shell/desktop_agent_ipc.cpp
@@ -104,9 +111,27 @@ add_library(atrium_core_lib STATIC
     shell/shell_launch.cpp
     shell/jump_list.cpp
     shell/folder_stacks.cpp
+    shell/fps_etw.cpp
+    shell/hardware_telemetry.cpp
     shell/wechat_source.cpp
     shell/wechat_db.cpp
     shell/feishu_source.cpp
+    shell/llm_cli.cpp
+    shell/ole_drag.cpp
+    shell/clipboard_store.cpp
+    shell/file_shelf.cpp
+    shell/agent_monitor.cpp
+    shell/tls_socket.cpp
+    shell/quick_drop_http.cpp
+    shell/quick_drop_service.cpp
+    shell/mail_client.cpp
+    shell/ocr_engine.cpp
+    shell/productivity_store.cpp
+    shell/memory_cleaner.cpp
+    shell/process_freezer.cpp
+    shell/ai_quota_client.cpp
+    shell/ai_usage_monitor.cpp
+    shell/window_enhance_config.cpp
     ui/surface.cpp
     ui/popup_theme.cpp
     ui/canvas.cpp
@@ -132,8 +157,23 @@ add_library(atrium_core_lib STATIC
     ui/genie_minimize.cpp
     ui/glass_menu.cpp
     ui/menu_bar.cpp
+    ui/dynamic_island.cpp
+    ui/translate_popup.cpp
+    ui/clipboard_popup.cpp
+    ui/mail_compose.cpp
+    ui/screenshot_pin.cpp
+    ui/screenshot_overlay.cpp
+    ui/workspace_popup.cpp
+    ui/stats_overlay.cpp
+    ui/memory_cleaner_panel.cpp
+    ui/snap_zones.cpp
+    ui/window_enhance.cpp
+    ui/ime_border.cpp
     ui/ime_bubble.cpp
     ui/ime_bubble_model.cpp
+    ui/ime_overlay.cpp
+    ui/ime_symbol.cpp
+    ui/ime_tools_ui.cpp
     ui/launchpad.cpp
     ui/launchpad_categories_ui.cpp
     ui/launchpad_input.cpp
@@ -182,9 +222,9 @@ endif()
 target_link_libraries(atrium_core_lib PUBLIC
     windowsapp d3d11 dxgi dxguid dcomp d2d1 dwrite shcore user32 gdi32 shell32 ole32
     dwmapi version propsys shlwapi xmllite oleaut32 uuid imm32 powrprof wlanapi windowscodecs winhttp setupapi taskschd
-    iphlpapi advapi32 comctl32 icu wbemuuid secur32 winsqlite3 bcrypt)
+    iphlpapi advapi32 comctl32 icu wbemuuid secur32 winsqlite3 bcrypt ws2_32 crypt32 oleacc)
 
-add_executable(atrium_core WIN32 main.cpp app_launch.cpp app_runtime.cpp app_bars.cpp app_handlers.cpp core.rc core.manifest)
+add_executable(atrium_core WIN32 wallpaper/controller.cpp main.cpp app_launch.cpp app_runtime.cpp app_bars.cpp app_handlers.cpp core.rc core.manifest)
 # build/win-x64/<Config>/Atrium.exe
 set_target_properties(atrium_core PROPERTIES OUTPUT_NAME "Atrium" RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 # The interface face (D40) next to the exe, as in the package.
@@ -193,5 +233,26 @@ list(TRANSFORM ui_fonts PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/../../assets/fonts/)
 add_custom_command(TARGET atrium_core POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:atrium_core>/Fonts
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ui_fonts} $<TARGET_FILE_DIR:atrium_core>/Fonts
+    COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:atrium_core>/Assets/ime
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/../../assets/ime $<TARGET_FILE_DIR:atrium_core>/Assets/ime
     VERBATIM)
 target_link_libraries(atrium_core PRIVATE atrium_core_lib)
+
+add_executable(atrium_ocr_worker shell/ocr_worker_main.cpp)
+set_target_properties(atrium_ocr_worker PROPERTIES
+    OUTPUT_NAME "Atrium.OcrWorker"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/ocr"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/Release/ocr"
+    RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/Debug/ocr")
+target_compile_definitions(atrium_ocr_worker PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_include_directories(atrium_ocr_worker PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/ocr/include")
+target_link_libraries(atrium_ocr_worker PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/ocr/lib/win-x64/onnxruntime.lib")
+add_custom_command(TARGET atrium_ocr_worker POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/ocr/bin/win-x64/onnxruntime.dll"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/ocr/bin/win-x64/onnxruntime_providers_shared.dll"
+        $<TARGET_FILE_DIR:atrium_ocr_worker>
+    COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:atrium_ocr_worker>/models
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/ocr/models" $<TARGET_FILE_DIR:atrium_ocr_worker>/models
+    VERBATIM)
+add_dependencies(atrium_core atrium_ocr_worker)

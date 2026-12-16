@@ -297,9 +297,12 @@ TEST(DisplaySettingsTest, SettingsNormalization)
 
     Settings taskStartup;
     taskStartup.startupMode = L"task";
-    EXPECT_TRUE(Settings{}.startupMode == L"run" && Settings::FromJson(LR"({})", Settings{}, parsed) && parsed.startupMode == L"run")
-        << "startupMode defaults to run";
-    EXPECT_TRUE(Settings::FromJson(taskStartup.ToJson(), Settings{}, parsed) && parsed.startupMode == L"task") << "startupMode task persists across round trip";
+    taskStartup.startupElevated = true;
+    EXPECT_TRUE(Settings{}.startupMode == L"run" && !Settings{}.startupElevated && Settings::FromJson(LR"({})", Settings{}, parsed) &&
+                parsed.startupMode == L"run" && !parsed.startupElevated)
+        << "startupMode defaults to run and startupElevated defaults to false";
+    EXPECT_TRUE(Settings::FromJson(taskStartup.ToJson(), Settings{}, parsed) && parsed.startupMode == L"task" && parsed.startupElevated)
+        << "startupMode task and startupElevated true persist across round trip";
     EXPECT_TRUE(Settings::FromJson(LR"({"startupMode":"bogus"})", taskStartup, parsed) && parsed.startupMode == L"run")
         << "invalid startupMode normalizes to run";
 

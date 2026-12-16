@@ -1,0 +1,405 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Atrium.Settings.AiUsagePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Atrium.Settings">
+
+    <StackPanel Spacing="26">
+        <InfoBar x:Name="StatusBanner" IsOpen="False" IsClosable="True" Severity="Informational" />
+
+        <!-- 1. Toolbar & Claude Code Direct Switcher -->
+        <Border Style="{StaticResource TileStyle}">
+            <StackPanel Spacing="14">
+                <Grid ColumnSpacing="12" RowSpacing="10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="AI usage &amp; quota workbench" Style="{StaticResource TitleStyle}" FontSize="18" />
+                        <TextBlock Text="Tracks local CLI session logs incrementally via SQLite ledger and queries active subscriptions safely."
+                                   Style="{StaticResource FootnoteStyle}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <ComboBox x:Name="CurrencyCombo" VerticalAlignment="Center" MinWidth="112"
+                                  Style="{StaticResource DefaultComboBoxStyle}" SelectionChanged="OnCurrencyChanged">
+                            <ComboBox.ItemsPanel><ItemsPanelTemplate><StackPanel /></ItemsPanelTemplate></ComboBox.ItemsPanel>
+                            <ComboBoxItem Tag="CNY" Content="CNY (¥)" />
+                            <ComboBoxItem Tag="USD" Content="USD ($)" />
+                        </ComboBox>
+                        <Button x:Name="SyncNowBtn" VerticalAlignment="Center"
+                                Style="{StaticResource PrimaryButtonStyle}" Content="Sync usage" Click="OnSyncNowClicked" />
+                    </StackPanel>
+                    <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                        <Button x:Name="UpdatePricingBtn" VerticalAlignment="Center"
+                                Content="Update pricing" Click="OnUpdatePricingClicked" />
+                        <Button x:Name="ImportCursorCsvBtn" VerticalAlignment="Center"
+                                Content="Import Cursor CSV" Click="OnImportCursorCsvClicked" />
+                        <Button x:Name="ImportCcSwitchBtn" VerticalAlignment="Center"
+                                Content="Import CC Switch" Click="OnImportCcSwitchClicked" />
+                    </StackPanel>
+                </Grid>
+
+                <Rectangle Height="1" Fill="{ThemeResource SeparatorBrush}" />
+
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="Claude Code active provider" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                        <TextBlock Text="Writes directly to ~/.claude/settings.json without a local proxy gateway."
+                                   Style="{StaticResource FootnoteStyle}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <ComboBox x:Name="ClaudeProviderCombo" MinWidth="200" Style="{StaticResource DefaultComboBoxStyle}">
+                            <ComboBox.ItemsPanel><ItemsPanelTemplate><StackPanel /></ItemsPanelTemplate></ComboBox.ItemsPanel>
+                        </ComboBox>
+                        <Button x:Name="SwitchClaudeBtn" Content="Switch" Click="OnSwitchClaudeClicked" />
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+        </Border>
+
+        <!-- 2. Real-Time Quotas & Third-Party API Balances -->
+        <StackPanel Spacing="10">
+            <Grid>
+                <TextBlock Text="Real-time quotas &amp; balances" Style="{StaticResource SectionStyle}" />
+                <Button x:Name="RefreshAllSafeBtn" Content="Refresh safe quotas" HorizontalAlignment="Right"
+                        Click="OnRefreshSafeQuotasClicked" />
+            </Grid>
+
+            <!-- Codex & Copilot Official Quota Card (Antigravity quota is shown in the switcher cards below) -->
+            <Border Style="{StaticResource TileStyle}">
+                <StackPanel Spacing="12">
+                    <Grid>
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="Codex &amp; Copilot" Style="{StaticResource RowTitleStyle}" />
+                            <TextBlock x:Name="CodexCopilotStatusText" Text="Official OAuth subscription windows" Style="{StaticResource FootnoteStyle}" />
+                        </StackPanel>
+                        <Button x:Name="RefreshCodexCopilotBtn" Content="Refresh" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                Click="OnRefreshCodexCopilotClicked" />
+                    </Grid>
+                    <StackPanel x:Name="CodexCopilotPanel" Spacing="10" />
+                </StackPanel>
+            </Border>
+
+            <!-- Antigravity Multi-Account Switcher & All-Account Quota Manager -->
+            <Border Style="{StaticResource TileStyle}">
+                <StackPanel Spacing="14">
+                    <Grid ColumnSpacing="12" RowSpacing="10">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="Antigravity accounts &amp; switcher" Style="{StaticResource RowTitleStyle}" />
+                            <TextBlock x:Name="AgyAccountsSummaryText"
+                                       Text="Manages saved unified accounts, instant switching, all-account quota refresh, and 7-day keepalive."
+                                       Style="{StaticResource FootnoteStyle}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                            <ComboBox x:Name="AgySwitchLevelCombo" MinWidth="196"
+                                      Style="{StaticResource DefaultComboBoxStyle}"
+                                      SelectionChanged="OnAgySwitchLevelChanged">
+                                <ComboBox.ItemsPanel><ItemsPanelTemplate><StackPanel /></ItemsPanelTemplate></ComboBox.ItemsPanel>
+                                <ComboBoxItem Tag="2" Content="Level 2 · Fast switch" />
+                                <ComboBoxItem Tag="4" Content="Level 1+ · Optimized restart" />
+                                <ComboBoxItem Tag="1" Content="Level 1 · Full restart" />
+                            </ComboBox>
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="7-day keepalive" Style="{StaticResource FootnoteStyle}" VerticalAlignment="Center" />
+                                <ToggleSwitch x:Name="AgyKeepaliveToggle" MinWidth="0" OnContent="" OffContent=""
+                                              VerticalAlignment="Center" Toggled="OnAgyKeepaliveToggled" />
+                            </StackPanel>
+                        </StackPanel>
+                        <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                            <Button x:Name="AgyImportBtn" Content="Import current" Click="OnImportAgyAccountClicked" />
+                            <Button x:Name="AgyRefreshActiveSafeBtn" Content="Refresh active (safe)"
+                                    Style="{StaticResource PrimaryButtonStyle}" Click="OnRefreshActiveAgySafeClicked" />
+                            <Button x:Name="AgyRefreshAllBtn" Content="Refresh all" Click="OnRefreshAllAgyClicked" />
+                        </StackPanel>
+                    </Grid>
+
+                    <InfoBar x:Name="AgyStatusBanner" IsOpen="False" IsClosable="True" Severity="Informational" />
+
+                    <Border x:Name="AgyGlobalSummaryCard" Visibility="Collapsed"
+                            Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1" CornerRadius="10" Padding="12">
+                        <StackPanel x:Name="AgyGlobalSummaryPanel" Spacing="8" />
+                    </Border>
+
+                    <local:ResponsiveGrid x:Name="AgyAccountsGrid" MinCellWidth="280" Gap="10" StretchLastRow="False" />
+                </StackPanel>
+            </Border>
+
+            <!-- Third-Party API Balances -->
+            <Border Style="{StaticResource TileStyle}">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Third-party API balances" Style="{StaticResource RowTitleStyle}" />
+                    <StackPanel x:Name="ProviderBalancesPanel" Spacing="10" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+
+        <!-- 3. Consumption Overview & Breakdown -->
+        <StackPanel Spacing="10">
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="Consumption overview" Style="{StaticResource SectionStyle}" VerticalAlignment="Center" />
+                <local:SegmentTrack Grid.Column="1" VerticalAlignment="Center">
+                    <RadioButton x:Name="PeriodTodayRadio" GroupName="aiperiod" Content="Today" Tag="today"
+                                 Style="{StaticResource SegmentStyle}" IsChecked="True" Checked="OnPeriodChecked" />
+                    <RadioButton x:Name="Period7dRadio" GroupName="aiperiod" Content="7 days" Tag="7d"
+                                 Style="{StaticResource SegmentStyle}" Checked="OnPeriodChecked" />
+                    <RadioButton x:Name="Period30dRadio" GroupName="aiperiod" Content="30 days" Tag="30d"
+                                 Style="{StaticResource SegmentStyle}" Checked="OnPeriodChecked" />
+                    <RadioButton x:Name="PeriodAllRadio" GroupName="aiperiod" Content="All time" Tag="all"
+                                 Style="{StaticResource SegmentStyle}" Checked="OnPeriodChecked" />
+                </local:SegmentTrack>
+                <ComboBox x:Name="AppFilterCombo" Grid.Column="2" MinWidth="150" Style="{StaticResource DefaultComboBoxStyle}"
+                          SelectionChanged="OnAppFilterChanged">
+                    <ComboBox.ItemsPanel><ItemsPanelTemplate><StackPanel /></ItemsPanelTemplate></ComboBox.ItemsPanel>
+                    <ComboBoxItem Tag="all" Content="All tools" />
+                    <ComboBoxItem Tag="agy" Content="Antigravity" />
+                    <ComboBoxItem Tag="codex" Content="Codex" />
+                    <ComboBoxItem Tag="claude" Content="Claude Code" />
+                    <ComboBoxItem Tag="workbuddy" Content="WorkBuddy" />
+                    <ComboBoxItem Tag="codebuddy" Content="CodeBuddy" />
+                    <ComboBoxItem Tag="cursor" Content="Cursor" />
+                    <ComboBoxItem Tag="grokbot" Content="Grok Bot" />
+                    <ComboBoxItem Tag="grokchat" Content="Grok Chat" />
+                    <ComboBoxItem Tag="grokbuild" Content="Grok CLI" />
+                </ComboBox>
+            </Grid>
+
+            <Border Style="{StaticResource TileStyle}" Padding="14,10">
+                <Grid ColumnSpacing="14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="Cursor plan equivalent estimate" Style="{StaticResource RowTitleStyle}" FontSize="13.5" />
+                        <TextBlock x:Name="CursorEstHintText"
+                                   Text="Estimates aggregate Cursor/Grok plan usage with the latest Grok Extra High thinking model; real billed charges stay unchanged."
+                                   Style="{StaticResource FootnoteStyle}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <TextBlock Text="Cache hit assumption" Style="{StaticResource FootnoteStyle}" VerticalAlignment="Center" />
+                        <TextBox x:Name="CursorEstCacheBox"
+                                 Width="78"
+                                 PlaceholderText="85%"
+                                 TextAlignment="Center"
+                                 VerticalAlignment="Center"
+                                 LostFocus="OnCursorEstCacheLostFocus"
+                                 KeyDown="OnCursorEstCacheKeyDown" />
+                    </StackPanel>
+                    <ToggleSwitch x:Name="CursorPlanEstToggle"
+                                  Grid.Column="2"
+                                  MinWidth="0"
+                                  OnContent=""
+                                  OffContent=""
+                                  VerticalAlignment="Center"
+                                  Toggled="OnCursorPlanEstToggled" />
+                </Grid>
+            </Border>
+
+            <local:ResponsiveGrid MinCellWidth="154" Gap="10" StretchLastRow="True">
+                <Border Style="{StaticResource TileStyle}">
+                    <StackPanel Spacing="4">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <TextBlock Text="Total spend" Style="{StaticResource FootnoteStyle}" VerticalAlignment="Center" />
+                            <Border x:Name="KpiEstBadge"
+                                    Visibility="Collapsed"
+                                    CornerRadius="4"
+                                    Padding="5,1"
+                                    VerticalAlignment="Center"
+                                    Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                                <TextBlock Text="Incl. est." FontSize="10" Style="{StaticResource FootnoteStyle}" />
+                            </Border>
+                        </StackPanel>
+                        <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                            <TextBlock x:Name="KpiCostText" Text="--" Style="{StaticResource TitleStyle}" FontSize="22"
+                                       Typography.NumeralAlignment="Tabular" />
+                        </Viewbox>
+                        <TextBlock x:Name="KpiCostBreakdownText"
+                                   Visibility="Collapsed"
+                                   Style="{StaticResource FootnoteStyle}"
+                                   FontSize="11"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource TileStyle}">
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="Requests" Style="{StaticResource FootnoteStyle}" />
+                        <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                            <TextBlock x:Name="KpiRequestsText" Text="--" Style="{StaticResource TitleStyle}" FontSize="22"
+                                       Typography.NumeralAlignment="Tabular" />
+                        </Viewbox>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource TileStyle}">
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="Input / Output tokens" Style="{StaticResource FootnoteStyle}" />
+                        <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                            <TextBlock x:Name="KpiIoTokensText" Text="--" Style="{StaticResource TitleStyle}" FontSize="19"
+                                       Typography.NumeralAlignment="Tabular" />
+                        </Viewbox>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource TileStyle}">
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="Cache read tokens" Style="{StaticResource FootnoteStyle}" />
+                        <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                            <TextBlock x:Name="KpiCacheTokensText" Text="--" Style="{StaticResource TitleStyle}" FontSize="22"
+                                       Typography.NumeralAlignment="Tabular" />
+                        </Viewbox>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource TileStyle}">
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="Total tokens" Style="{StaticResource FootnoteStyle}" />
+                        <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                            <TextBlock x:Name="KpiTotalTokensText" Text="--" Style="{StaticResource TitleStyle}" FontSize="22"
+                                       Typography.NumeralAlignment="Tabular" />
+                        </Viewbox>
+                    </StackPanel>
+                </Border>
+            </local:ResponsiveGrid>
+
+            <!-- Spend Trend Chart (Bars + Smooth Line/Area) / All-Time Heatmap -->
+            <Border Style="{StaticResource TileStyle}">
+                <StackPanel Spacing="10">
+                    <StackPanel Spacing="2">
+                        <Grid>
+                            <TextBlock x:Name="TrendTitleText" Text="Daily spend trend" Style="{StaticResource RowTitleStyle}" />
+                            <TextBlock x:Name="DailySummaryHintText" Style="{StaticResource FootnoteStyle}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                        </Grid>
+                        <TextBlock x:Name="TrendSubtitleText" Style="{StaticResource FootnoteStyle}" Visibility="Collapsed" />
+                    </StackPanel>
+                    <Grid x:Name="TrendChartHost" Height="156">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid x:Name="TrendYAxisGrid" Grid.Column="0" Margin="0,6,8,16" MinWidth="44">
+                            <TextBlock x:Name="YTickTopText"
+                                       FontSize="11"
+                                       Foreground="{ThemeResource InkTertiaryBrush}"
+                                       TextAlignment="Right"
+                                       TextWrapping="NoWrap"
+                                       Typography.NumeralAlignment="Tabular"
+                                       VerticalAlignment="Top" />
+                            <TextBlock x:Name="YTickMidText"
+                                       FontSize="11"
+                                       Foreground="{ThemeResource InkTertiaryBrush}"
+                                       TextAlignment="Right"
+                                       TextWrapping="NoWrap"
+                                       Typography.NumeralAlignment="Tabular"
+                                       VerticalAlignment="Center" />
+                            <TextBlock x:Name="YTickBottomText"
+                                       FontSize="11"
+                                       Foreground="{ThemeResource InkTertiaryBrush}"
+                                       TextAlignment="Right"
+                                       TextWrapping="NoWrap"
+                                       Typography.NumeralAlignment="Tabular"
+                                       VerticalAlignment="Bottom" />
+                        </Grid>
+                        <Grid Grid.Column="1">
+                            <Canvas x:Name="TrendChartCanvas"
+                                    SizeChanged="OnTrendChartSizeChanged"
+                                    Background="Transparent" />
+                            <TextBlock x:Name="TrendEmptyText"
+                                       Style="{StaticResource FootnoteStyle}"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       Visibility="Collapsed" />
+                        </Grid>
+                    </Grid>
+                    <StackPanel x:Name="TrendHeatmapHost"
+                                Spacing="10"
+                                Visibility="Collapsed"
+                                SizeChanged="OnTrendHeatmapSizeChanged">
+                        <StackPanel x:Name="HeatmapSpansPanel" Spacing="14" />
+                        <Grid Margin="0,2,0,0">
+                            <Button x:Name="HeatmapExpandBtn"
+                                    Click="OnHeatmapExpandClicked"
+                                    Padding="10,4"
+                                    MinHeight="28"
+                                    FontSize="12"
+                                    HorizontalAlignment="Left"
+                                    Visibility="Collapsed" />
+                            <StackPanel x:Name="HeatmapLegendPanel"
+                                        Orientation="Horizontal"
+                                        Spacing="4"
+                                        HorizontalAlignment="Right"
+                                        VerticalAlignment="Center" />
+                        </Grid>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- By Tool & Top Models Breakdown -->
+            <local:ResponsiveGrid MinCellWidth="300" Gap="12" StretchLastRow="True">
+                <Border Style="{StaticResource TileStyle}">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="By tool" Style="{StaticResource RowTitleStyle}" />
+                        <StackPanel x:Name="ByAppPanel" Spacing="8" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource TileStyle}">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Top models" Style="{StaticResource RowTitleStyle}" />
+                        <StackPanel x:Name="ByModelPanel" Spacing="8" />
+                    </StackPanel>
+                </Border>
+            </local:ResponsiveGrid>
+        </StackPanel>
+
+        <!-- 4. Paginated Request Ledger -->
+        <StackPanel Spacing="10">
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="Request ledger" Style="{StaticResource SectionStyle}" VerticalAlignment="Center" />
+                <TextBox x:Name="ModelSearchBox" Grid.Column="1" Width="220" PlaceholderText="Filter model..."
+                         KeyDown="OnModelSearchKeyDown" />
+                <Button x:Name="SearchLogsBtn" Grid.Column="2" Content="Filter" Click="OnSearchLogsClicked" />
+            </Grid>
+
+            <Border Style="{StaticResource TileStyle}">
+                <StackPanel Spacing="10">
+                    <StackPanel x:Name="LogsPanel" Spacing="6" />
+                    <Rectangle Height="1" Fill="{ThemeResource SeparatorBrush}" />
+                    <Grid>
+                        <TextBlock x:Name="LogsPageInfoText" Style="{StaticResource FootnoteStyle}" VerticalAlignment="Center" />
+                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                            <Button x:Name="PrevPageBtn" Content="Previous" Click="OnPrevPageClicked" />
+                            <Button x:Name="NextPageBtn" Content="Next" Click="OnNextPageClicked" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

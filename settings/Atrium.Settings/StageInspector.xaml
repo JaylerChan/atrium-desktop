@@ -8,8 +8,27 @@
     <StackPanel Style="{StaticResource InspectorPageStyle}">
         <StackPanel>
             <TextBlock Text="Windows" Style="{StaticResource SectionStyle}" />
-            <local:ToggleTile x:Name="StageSwitch" Title="Stage Manager" SwitchName="Stage Manager" Toggled="OnStageToggled" Flat="True"
-                              Note="The app in front stays in the middle; other apps' windows stand at an angle at the side, each with its shadow and app icon." />
+            <local:ToggleTile x:Name="StageSwitch" Title="Stage Manager &amp; Freeze" SwitchName="Stage Manager &amp; Freeze" Toggled="OnStageToggled" Flat="True"
+                              Note="Manual multi-window coexistence, 3-zone edge shelving with pure motion freeze cues, and Shift+Drag free snap zones." />
+            <StackPanel Style="{StaticResource FlatRowStyle}" Spacing="6">
+                <TextBlock Text="Shelve behavior" Style="{StaticResource RowTitleStyle}" />
+                <local:SegmentTrack>
+                    <RadioButton x:Name="StageManualMode" GroupName="stageshelvemode" Content="Manual multi-window" Tag="manual"
+                                 Style="{StaticResource SegmentStyle}" Checked="OnStageShelveModeChecked" />
+                    <RadioButton x:Name="StageClassicMode" GroupName="stageshelvemode" Content="Classic auto-switch" Tag="classic"
+                                 Style="{StaticResource SegmentStyle}" Checked="OnStageShelveModeChecked" />
+                </local:SegmentTrack>
+                <TextBlock x:Name="StageShelveModeNote" Style="{StaticResource RowNoteStyle}" TextWrapping="Wrap"
+                           Text="Open windows stay on the desktop until you drag them to the side strip or click the desktop." />
+            </StackPanel>
+            <local:ToggleTile x:Name="StageEdgeShelveSwitch" Title="Drag to edge to shelve &amp; freeze"
+                              SwitchName="Drag to edge to shelve &amp; freeze"
+                              Note="Top 1/3 shelves normally; middle 1/3 freezes with ice-blue snow; bottom 1/3 freezes with auto-breath ripples."
+                              Toggled="OnStageEdgeShelveToggled" Flat="True" />
+            <local:ToggleTile x:Name="StageGenieEffectSwitch" Title="Use Genie effect when shelving"
+                              SwitchName="Use Genie effect when shelving"
+                              Note="Smoothly sucks windows into and out of the Stage Manager strip using a horizontal Genie warp."
+                              Toggled="OnStageGenieEffectToggled" Flat="True" />
             <StackPanel Style="{StaticResource FlatRowStyle}">
                 <TextBlock Text="Recent apps" Style="{StaticResource RowTitleStyle}" />
                 <local:SegmentTrack>
@@ -38,7 +57,7 @@
                               Note="Release a window over a card in the strip: the card's windows come onto the stage with it."
                               Toggled="OnStageDragMergeToggled" Flat="True" />
             <local:ToggleTile x:Name="StageAvoidSwitch" Title="Windows avoid the strip" SwitchName="Windows avoid the strip"
-                              Note="A window coming to the front over the cards moves beside them. Off, it stays where it is and the cards step aside."
+                              Note="Classic auto-switch mode: a window coming to the front over the cards moves beside them."
                               Toggled="OnStageAvoidToggled" Flat="True" />
             <local:ToggleTile x:Name="StageCloseButtonSwitch" Title="Close button on the cards"
                               SwitchName="Close button on the cards"
@@ -54,25 +73,61 @@
                               Toggled="OnStageNotFullscreenToggled" Flat="True" />
         </StackPanel>
         <StackPanel>
+            <TextBlock Text="Process freeze &amp; auto-breath" Style="{StaticResource SectionStyle}" />
+            <StackPanel Style="{StaticResource FlatRowStyle}" Spacing="4">
+                <Grid>
+                    <TextBlock Text="Auto-breath interval" Style="{StaticResource RowTitleStyle}" />
+                    <TextBlock x:Name="FreezeIntervalValue" Style="{StaticResource ValueStyle}" HorizontalAlignment="Right" />
+                </Grid>
+                <Slider x:Name="FreezeIntervalSlider" Style="{StaticResource SliderStyle}" Minimum="5" Maximum="300" StepFrequency="5"
+                        ValueChanged="OnFreezeSliderChanged" />
+            </StackPanel>
+            <StackPanel Style="{StaticResource FlatRowStyle}" Spacing="4">
+                <Grid>
+                    <TextBlock Text="Auto-breath wake duration" Style="{StaticResource RowTitleStyle}" />
+                    <TextBlock x:Name="FreezeWakeValue" Style="{StaticResource ValueStyle}" HorizontalAlignment="Right" />
+                </Grid>
+                <Slider x:Name="FreezeWakeSlider" Style="{StaticResource SliderStyle}" Minimum="50" Maximum="2000" StepFrequency="50"
+                        ValueChanged="OnFreezeSliderChanged" />
+            </StackPanel>
+            <local:ToggleTile x:Name="StageFreezeTrimSwitch" Title="Trim memory when frozen"
+                              SwitchName="Trim memory when frozen"
+                              Note="Optionally trims private working set once when suspending a process. Leave off for fastest resume."
+                              Toggled="OnStageFreezeTrimToggled" Flat="True" />
+            <StackPanel Style="{StaticResource FlatRowStyle}" Spacing="6">
+                <TextBlock Text="Freeze / thaw active window shortcut" Style="{StaticResource RowTitleStyle}" />
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="FreezeHotkeyBtn" HorizontalAlignment="Stretch" Click="OnRecordFreezeHotkeyClicked" PreviewKeyDown="OnFreezeHotkeyPreviewKeyDown" />
+                    <Button Grid.Column="1" Content="Reset" Click="OnResetFreezeHotkeyClicked" />
+                </Grid>
+                <TextBlock x:Name="FreezeHotkeyHint" Style="{StaticResource RowNoteStyle}" TextWrapping="Wrap" />
+            </StackPanel>
+        </StackPanel>
+        <StackPanel>
             <TextBlock Text="Actions" Style="{StaticResource SectionStyle}" />
             <StackPanel Style="{StaticResource FlatRowStyle}" Spacing="2">
-                <TextBlock Text="Click a card" Style="{StaticResource RowTitleStyle}" />
-                <TextBlock Text="Bring to the front; the app that was in front moves to the side."
+                <TextBlock Text="Click a frozen card" Style="{StaticResource RowTitleStyle}" />
+                <TextBlock Text="Automatically thaws the suspended process immediately as the window returns to the desktop."
                            Style="{StaticResource RowNoteStyle}" TextWrapping="Wrap" />
             </StackPanel>
             <StackPanel Style="{StaticResource FlatRowStyle}" Spacing="2">
-                <TextBlock Text="Shift + click" Style="{StaticResource RowTitleStyle}" />
-                <TextBlock Text="Brought onto the stage beside the window in front; put away, each goes back on a card of its own."
+                <TextBlock Text="Hover card action buttons" Style="{StaticResource RowTitleStyle}" />
+                <TextBlock Text="Click the snowflake or wave icon next to close to toggle freeze or auto-breath in place."
                            Style="{StaticResource RowNoteStyle}" TextWrapping="Wrap" />
             </StackPanel>
             <StackPanel Style="{StaticResource FlatRowStyle}" Spacing="2">
-                <TextBlock Text="Pointer at the screen edge" Style="{StaticResource RowTitleStyle}" />
-                <TextBlock Text="Cards slide in from the edge above the windows and go back when the pointer leaves."
+                <TextBlock Text="Hold Shift + drag window" Style="{StaticResource RowTitleStyle}" />
+                <TextBlock Text="Activates free multi-window split snap zones; hover dividers to merge cells, scroll to switch layouts."
                            Style="{StaticResource RowNoteStyle}" TextWrapping="Wrap" />
             </StackPanel>
             <StackPanel Style="{StaticResource FlatRowStyle}" Spacing="2">
                 <TextBlock Text="Close or quit" Style="{StaticResource RowTitleStyle}" />
-                <TextBlock Text="All put-away windows are restored." Style="{StaticResource RowNoteStyle}" TextWrapping="Wrap" />
+                <TextBlock Text="All suspended processes are automatically thawed and put-away windows restored."
+                           Style="{StaticResource RowNoteStyle}" TextWrapping="Wrap" />
             </StackPanel>
         </StackPanel>
     </StackPanel>

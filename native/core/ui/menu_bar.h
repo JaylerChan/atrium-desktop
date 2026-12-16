@@ -19,6 +19,8 @@
 
 #include <windows.h>
 
+#include <algorithm>
+#include <cmath>
 #include <functional>
 #include <map>
 #include <memory>
@@ -49,23 +51,26 @@ public:
     MenuBar(const MenuBar&) = delete;
     MenuBar& operator=(const MenuBar&) = delete;
 
-    // On or off, its look, its entries (kMenuBarItems ids) and the apps kept on it. UI thread.
-    void Apply(bool on, MenuBarStyle style, const std::vector<std::wstring>& items, const std::vector<PinnedApp>& apps);
+    // On or off, its look, font size (DIP), entries (kMenuBarItems ids) and the apps kept on it. UI thread.
+    void Apply(bool on, MenuBarStyle style, int fontSize, const std::vector<std::wstring>& items, const std::vector<PinnedApp>& apps);
     bool On() const { return on_; }
     // Displays, scaling or the work area changed: placed again.
     void RefreshDisplays();
     void OnTaskbarCreated();
     void SetStatus(const SystemStatus& status);
     void SetIme(const std::wstring& glyph);
+    void SetStats(const std::wstring& full, const std::wstring& compact);
     void SetWeatherLocation(const WeatherLocationOverride& location);
     void ReloadLanguage();
     // The bar's glass on screen (popups open below it), and an entry's ("#control", "#clock").
     RECT BarRect() const { return rect_; }
+    float BarHeightDip() const { return std::max(18.f, std::round(24.f * FontScale())); }
     RECT EntryRect(const std::wstring& key) const;
 
     // The control centre, or its Wi-Fi or Bluetooth page alone (the network and Bluetooth entries).
     std::function<void(RECT anchor, RECT bar)> onControl, onWifi, onBluetooth, onClock;
-    std::function<void()> onIme, onAtrium, onSettings, onFiles, onWeather;
+    std::function<void()> onIme, onAtrium, onSettings, onFiles, onWeather, onStatsClick;
+    std::function<void(POINT screenPt)> onStatsRightClick;
     std::function<void(const PinnedApp& app)> onApp; // a kept app: to its window, or started
     // A kept app's program (lower case; empty for a packaged app) and package family (lower case).
     std::function<std::pair<std::wstring, std::wstring>(const PinnedApp& app)> appIdentity;
@@ -77,6 +82,12 @@ public:
     void TrayChanged();
     // True while a popup opened from the menu bar is open: a revealed menu bar stays up.
     std::function<bool()> keepShown;
+    std::function<void()> onLayoutChanged;
+    std::function<void(const std::wstring& key, RECT anchor, RECT bar, bool activate)> onHoverOpen;
+    std::function<void(const std::wstring& key)> onHoverClose;
+    std::function<RECT(const std::wstring& key)> hoverPopupRect;
+    std::function<bool(const std::wstring& key)> hoverPopupVisible;
+    std::function<bool(const std::wstring& key)> hoverPopupBusy;
 
 private:
     struct Item {
@@ -111,11 +122,27 @@ private:
     std::shared_ptr<const TrayIcon> TrayFor(size_t app) const;
     void PaintApp(Canvas& c, size_t i, float cx, float mid);
     void Press(int index);
+    void ShowWeatherPopup();
+    void HideWeatherPopup(bool animate = true);
+    void PaintWeatherPopup(Canvas& c);
+    bool WeatherPopupMessage(UINT m, WPARAM w, LPARAM l, LRESULT& result);
+    static bool IsHoverPopupKey(const std::wstring& key);
+    void ShowHoverPopup(const std::wstring& key);
+    void StopHoverWatch();
+    void CloseHoverPopup();
     std::wstring Clock() const;
+    float FontScale() const { return float(fontSize_) / 13.f; }
     float TextWidth(const std::wstring& s, bool bold) const; // DIP
     bool Shows(const wchar_t* id) const;
 
     Surface surface_;
+    Surface weatherPopup_;
+    bool weatherPopupHovered_ = false;
+    std::wstring hoverPopupPendingKey_;
+    std::wstring hoverPopupKey_;
+    ULONGLONG hoverPopupOpenedAt_ = 0;
+    ULONGLONG hoverPopupOutSince_ = 0;
+    bool hoverPopupJustPinned_ = false;
     bool on_ = false;
     bool shown_ = false;     // on screen (not stepped aside for a full-screen app)
     bool fullScreen_ = false; // ABN_FULLSCREENAPP
@@ -126,6 +153,7 @@ private:
     MenuBarStyle style_ = MenuBarStyle::Light; // as chosen
     bool systemLight_ = true;                  // Windows' theme, for MenuBarStyle::System
     MenuBarStyle Look() const { return style_ != MenuBarStyle::System ? style_ : systemLight_ ? MenuBarStyle::Light : MenuBarStyle::Dark; }
+    int fontSize_ = 13;
     std::vector<std::wstring> shownItems_;
     bool appBar_ = false;
     bool appBarNeedsReRegister_ = false;
@@ -140,6 +168,7 @@ private:
     bool tracking_ = false;
     SystemStatus status_;
     std::wstring ime_;
+    std::wstring statsFull_, statsCompact_, statsShown_;
     std::wstring clock_;
     HWINEVENTHOOK hooks_[2]{};
     winrt::com_ptr<IDWriteFactory> dwrite_; // measuring the titles

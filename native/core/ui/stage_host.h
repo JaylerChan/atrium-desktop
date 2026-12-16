@@ -30,6 +30,10 @@ public:
     void ApplySettings(const Settings& s, const std::vector<DisplayInfo>& displays);
     void SyncDisplays(const std::vector<DisplayInfo>& displays, bool refresh = false);
     void SetBarEdge(BarEdge edge);
+    void SetFreezer(ProcessFreezer* freezer);
+    std::function<bool()> isSnapZonesActive;
+    std::vector<RECT> VisibleStripRects() const;
+    void InvalidateAll();
     bool Enabled() const { return enabled_; }
     bool Excluded(const std::wstring& app) const { return StageAppExcluded(excluded_, app); }
     bool OwnsMinimize(HWND window) const;
@@ -42,13 +46,16 @@ public:
 
     void OnMinimized(HWND window);
     void OnMoveSize(HWND window, bool start);
+    void PrepareExternalActivate(HWND window);
 
     std::function<void(HMONITOR)> onCoverSoon;
+    std::function<void(bool)> onEdgeShelveHoverChanged;
 
 private:
     void SyncHooks();
     void LoadFromDisk();
     void SaveToDisk();
+    void NotifyEdgeHoverChanged();
     void ConfigureStage(StageManager& stage, const StageDisplayTarget& target, HMONITOR legacyMonitor);
     void ApplyParamsToStage(StageManager& stage, bool onRight) const;
     void RetireStages(std::vector<std::unique_ptr<StageManager>>& retired);
@@ -69,6 +76,10 @@ private:
     bool closeButton_ = true;
     bool scrollWrap_ = true;
     bool notFullscreen_ = true;
+    bool manualShelve_ = true;
+    bool edgeShelve_ = true;
+    bool genieEffect_ = true;
+    ProcessFreezer* freezer_ = nullptr;
     BarEdge barEdge_ = BarEdge::Bottom;
     std::wstring displayMode_ = L"all";
     std::wstring desktopDisplay_;
@@ -77,6 +88,7 @@ private:
     std::optional<StageDisplaySavedState> legacyState_;
     std::wstring savedJson_;
     bool suppressSave_ = false;
+    bool lastEdgeHover_ = false;
 };
 
 } // namespace atrium

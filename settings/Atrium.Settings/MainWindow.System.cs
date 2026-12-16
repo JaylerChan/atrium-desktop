@@ -57,7 +57,10 @@ public sealed partial class MainWindow
     {
         var model = CoreClient.GetAdminCardState(_client.Connected, CurrentPrivilegeInfo(), CoreClient.CoreExe() != null, _coreChanging);
         MainSystem.UpdateAdminCard(model);
+        MainStats.UpdateAdminStatus(_client.Connected, _client.CoreElevated, CoreClient.CoreExe() != null && !_coreChanging);
     }
+
+    private void RefreshStatsPreview() => MainStats.UpdatePreview(CurrentSettings, PhotoBrush());
 
     private async Task<bool> WaitForCoreExitAsync(string exe, bool sentPipeQuit, int oldPid)
     {
@@ -428,8 +431,8 @@ public sealed partial class MainWindow
         if (!_session.ApplyExternalChange(state.Saved, state.Revision)) return;
         LoadIntoControls();
         UpdateButtons();
-        if (_page == 4) ShowWidgetMap();
-        if (_page == 5) ShowStagePreview(true);
+        if (_page == SettingsPageId.Widgets) ShowWidgetMap();
+        if (_page == SettingsPageId.StageManager) ShowStagePreview(true);
         if (_session.HasUnsavedChanges && !_session.HasPinOverflow) SchedulePreview(); // the edits made here, over the new state
     }
 }

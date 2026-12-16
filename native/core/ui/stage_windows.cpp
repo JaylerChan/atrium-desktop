@@ -124,6 +124,24 @@ void StageManager::ActionWorker()
         }
         if (!IsWindow(a.window))
             continue;
+        if (a.kind == Action::Kind::RestoreNormalRect) {
+            for (int attempt = 0; attempt < 15 && !IsIconic(a.window) && IsWindow(a.window); ++attempt)
+                Sleep(10);
+            WINDOWPLACEMENT wp{sizeof(wp)};
+            if (!IsIconic(a.window) || !IsWindowEnabled(a.window) || !GetWindowPlacement(a.window, &wp) || (wp.flags & WPF_RESTORETOMAXIMIZED))
+                continue;
+            RECT normal = a.frame;
+            if (!(GetWindowLongPtrW(a.window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW)) {
+                MONITORINFO mi{sizeof(mi)};
+                if (GetMonitorInfoW(MonitorFromRect(&a.frame, MONITOR_DEFAULTTONEAREST), &mi))
+                    OffsetRect(&normal, -(mi.rcWork.left - mi.rcMonitor.left), -(mi.rcWork.top - mi.rcMonitor.top));
+            }
+            wp.rcNormalPosition = normal;
+            wp.showCmd = SW_SHOWMINNOACTIVE;
+            wp.flags = 0;
+            SetWindowPlacement(a.window, &wp);
+            continue;
+        }
         if (a.kind != Action::Kind::MoveBeside) {
             a.kind == Action::Kind::Activate ? TaskModel::ActivateWindowDirect(a.window) : ShowQuietly(a.window);
             continue;
@@ -185,7 +203,7 @@ void StageManager::ParkReplacedWindows(const Set& keys, Set& left, Set& others)
             }
         }
         if (any)
-            (HasKey(stage_, t.key) ? left : others).push_back(t.key);
+            ((!manualShelve_ && HasKey(stage_, t.key)) ? left : others).push_back(t.key);
     }
     // The most recently used first: the windows nearest the top of the screen's stack.
     std::unordered_map<HWND, int> depth;
@@ -245,7 +263,7 @@ void StageManager::Stage(const Set& keys, bool add, HWND front, bool activate, c
 
 // The window's picture is taken first (a minimized window has none); it goes down once it has, or
 // after kDownMs whatever happened.
-void StageManager::Park(HWND window, const std::wstring& key)
+void StageManager::Park(HWND window, const std::wstring& key, const RECT* restoreFrame)
 {
     restoring_.erase(window);
     Parked p;
@@ -255,6 +273,10 @@ void StageManager::Park(HWND window, const std::wstring& key)
     p.down = false;
     if (FAILED(DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, &p.frame, sizeof(p.frame))))
         GetWindowRect(window, &p.frame);
+    if (restoreFrame && !IsRectEmpty(restoreFrame)) {
+        p.restoreFrame = *restoreFrame;
+        p.hasRestoreFrame = true;
+    }
     parked_[window] = p;
     SetTransitions(window, false); // it goes at once: its picture flies instead
     if (auto fresh = pictures_.find(window);
@@ -315,6 +337,8 @@ void StageManager::PutDown(HWND window, bool fly)
     if (!picture || !picture->ok || !key.starts_with(L"stage|w|")) {
         SetTransitions(window, true); // no picture to fly: Windows' own animation
         ShowWindowAsync(window, SW_SHOWMINNOACTIVE);
+        if (it->second.hasRestoreFrame)
+            EnqueueAction({Action::Kind::RestoreNormalRect, window, it->second.restoreFrame});
         return;
     }
     std::erase_if(flights_, [&](const Flight& f) { return f.window == window; });
@@ -328,6 +352,8 @@ void StageManager::PutDown(HWND window, bool fly)
     flights_.push_back(std::move(f));
     Launch();
     ShowWindowAsync(window, SW_SHOWMINNOACTIVE);
+    if (it->second.hasRestoreFrame)
+        EnqueueAction({Action::Kind::RestoreNormalRect, window, it->second.restoreFrame});
     surface_.Invalidate();
 }
 
@@ -569,11 +595,17 @@ void StageManager::Prune()
         if (!IsWindow(h))
             return true;
         if (!IsWindowVisible(h)) {
+            pendingFreezes_.erase(h);
+            if (freezer_)
+                freezer_->ThawWindow(h);
             SetTransitions(h, true);
             return true;
         }
         // Minimizing is asynchronous (and waits for the picture): a window just put away may not be down yet.
         if (kv.second.down && !IsIconic(h) && now - kv.second.since > kSettleMs) {
+            pendingFreezes_.erase(h);
+            if (freezer_)
+                freezer_->ThawWindow(h);
             SetTransitions(h, true); // came back some other way
             return true;
         }
@@ -705,10 +737,21 @@ void StageManager::Unpark(const Set& keys, HWND front, bool activate, const std:
             return IsZoomed(m.second) || (IsIconic(m.second) && GetWindowPlacement(m.second, &wp) && (wp.flags & WPF_RESTORETOMAXIMIZED));
         }))
         onCoverSoon(monitor_);
-    // Kept out of the strip's band: they come back beside it.
-    if (moveBeside)
+    // Kept out of the strip's band: they come back beside it (skipped in manual multi-window mode).
+    if (moveBeside && !manualShelve_)
         for (const auto& [seq, h] : mine)
             MoveBeside(h);
+    // Thaw any frozen windows immediately before restoring them to desktop.
+    for (const auto& [seq, h] : mine) {
+        pendingFreezes_.erase(h);
+        if (freezer_)
+            freezer_->ThawWindow(h);
+    }
+    if (front) {
+        pendingFreezes_.erase(front);
+        if (freezer_)
+            freezer_->ThawWindow(front);
+    }
     // Picked in the strip: the pictures fly back to the windows' places, the windows come up as they land.
     bool flying = false;
     for (const auto& [seq, h] : mine) {
@@ -721,7 +764,9 @@ void StageManager::Unpark(const Set& keys, HWND front, bool activate, const std:
         std::erase_if(flights_, [&](const Flight& f) { return f.window == h; });
         if (!picture || !IsWindow(h) || !key.starts_with(L"stage|w|"))
             continue;
-        Flight f{h, picture, key, {}, {}, false, *from, PlacePose(parked_[h].frame), 0, 0, false, activate && h == front};
+        const Parked& pk = parked_[h];
+        const RECT targetFrame = pk.hasRestoreFrame ? pk.restoreFrame : pk.frame;
+        Flight f{h, picture, key, {}, {}, false, *from, PlacePose(targetFrame), 0, 0, false, activate && h == front};
         SetLarge(f);
         flights_.push_back(std::move(f));
         flying = true;
@@ -751,7 +796,9 @@ void StageManager::Unpark(const Set& keys, HWND front, bool activate, const std:
 
 void StageManager::RestoreAll()
 {
+    CancelDrag();
     openIntent_.Cancel();
+    pendingFreezes_.clear();
     std::unique_lock lk(actionLock_);
     actions_.clear();
     lk.unlock();
@@ -763,14 +810,19 @@ void StageManager::RestoreAll()
     // Pictures on their way back: their windows come up now.
     for (Flight& f : flights_)
         if (!f.toStrip && !f.restored && IsWindow(f.window)) {
+            if (freezer_)
+                freezer_->ThawWindow(f.window);
             SetTransitions(f.window, true);
             ShowQuietly(f.window);
         }
     flights_.clear();
     flight_.Hide(false);
     for (const auto& [h, p] : parked_)
-        if (IsWindow(h))
+        if (IsWindow(h)) {
+            if (freezer_)
+                freezer_->ThawWindow(h);
             SetTransitions(h, true);
+        }
     for (HWND h : ParkedInOrder())
         if (IsWindow(h) && IsIconic(h))
             ShowQuietly(h);

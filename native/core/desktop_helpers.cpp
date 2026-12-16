@@ -98,4 +98,23 @@ void RestoreHiddenOverflowFocus(HWND previous)
     Log(L"tray: the hidden overflow window had the focus; given back %s (%s, error %lu)", how, ok && GetForegroundWindow() == back ? L"ok" : L"failed", error);
 }
 
+void ActivateTopmostPopup(HWND hwnd, HWND focusTarget)
+{
+    if (!hwnd || !IsWindow(hwnd))
+        return;
+    ShowWindow(hwnd, SW_SHOW);
+    SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    HWND fg = GetForegroundWindow();
+    if (fg && fg != hwnd) {
+        ForegroundAttach attach(fg);
+        SetForegroundWindow(hwnd);
+        BringWindowToTop(hwnd);
+    } else {
+        SetForegroundWindow(hwnd);
+        BringWindowToTop(hwnd);
+    }
+    if (focusTarget && IsWindow(focusTarget))
+        SetFocus(focusTarget);
+}
+
 } // namespace atrium

@@ -221,7 +221,7 @@
                 <Setter Property="LineHeight" Value="20" />
                 <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
                 <Setter Property="Foreground" Value="{ThemeResource InkBrush}" />
-                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                <Setter Property="TextWrapping" Value="Wrap" />
             </Style>
             <Style x:Key="RowNoteStyle" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="{StaticResource TextFont}" />
@@ -486,7 +486,7 @@
             <Style x:Key="SegmentStyle" TargetType="RadioButton">
                 <Setter Property="Foreground" Value="{ThemeResource InkSecondaryBrush}" />
                 <Setter Property="FontSize" Value="13" />
-                <Setter Property="Padding" Value="14,4,14,5" />
+                <Setter Property="Padding" Value="11,4,11,5" />
                 <Setter Property="MinWidth" Value="0" />
                 <Setter Property="MinHeight" Value="0" />
                 <Setter Property="Template">

@@ -1,0 +1,352 @@
+<UserControl
+    x:Class="Atrium.Settings.WallpaperPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Atrium.Settings"
+    HorizontalContentAlignment="Stretch">
+    <UserControl.Resources>
+        <DataTemplate x:Key="MusicTrackTemplate" x:DataType="local:MusicTrackRowVm">
+            <Grid ColumnSpacing="10" Padding="4,6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Button Width="32" Height="32" Padding="0" Click="OnTrackAuditionClicked" Tag="{x:Bind RowTag}"
+                        ToolTipService.ToolTip="{x:Bind AuditionTip}">
+                    <FontIcon Glyph="{x:Bind AuditionGlyph}" FontSize="12" />
+                </Button>
+                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                    <TextBlock Text="{x:Bind DisplayTitle}" TextWrapping="Wrap"
+                               FontFamily="{StaticResource EmphasisFont}" FontSize="13.5" />
+                    <TextBlock Text="{x:Bind MetaLine}" Opacity="0.68" FontSize="11.5"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+                <Border Grid.Column="2" CornerRadius="6" Padding="7,2" VerticalAlignment="Center"
+                        Background="{ThemeResource FillBrush}" BorderBrush="{ThemeResource CardStrokeBrush}" BorderThickness="1">
+                    <TextBlock Text="{x:Bind Format}" FontSize="11" FontFamily="{StaticResource EmphasisFont}" />
+                </Border>
+                <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                    <Button Width="28" Height="28" Padding="0" Click="OnTrackMoveUpClicked" Tag="{x:Bind RowTag}">
+                        <FontIcon Glyph="&#xE70E;" FontSize="11" />
+                    </Button>
+                    <Button Width="28" Height="28" Padding="0" Click="OnTrackMoveDownClicked" Tag="{x:Bind RowTag}">
+                        <FontIcon Glyph="&#xE70D;" FontSize="11" />
+                    </Button>
+                    <Button Width="28" Height="28" Padding="0" Click="OnTrackRemoveClicked" Tag="{x:Bind RowTag}">
+                        <FontIcon Glyph="&#xE711;" FontSize="11" />
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <StackPanel Spacing="16">
+        <TextBlock x:Name="Heading" Text="Live wallpaper" Style="{StaticResource LargeTitleStyle}" Visibility="Collapsed" />
+
+        <!-- Wallpaper library -->
+        <Border CornerRadius="16" BorderBrush="{ThemeResource CardStrokeBrush}" BorderThickness="1"
+                Background="{ThemeResource CardBrush}" Padding="20">
+            <StackPanel Spacing="14">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="Wallpaper library" Style="{StaticResource SectionStyle}" Margin="0" />
+                    <TextBlock x:Name="LibraryFolderText" Opacity="0.68" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="Open folder" Click="OpenLibraryFolder" />
+                    <Button Content="Refresh" Click="RefreshLibrary" />
+                    <Button Content="Change folder" Click="ChangeLibraryFolder" />
+                    <Button x:Name="ResetLibraryButton" Content="Restore default" Click="ResetLibraryFolder" />
+                </StackPanel>
+                <local:ResponsiveGrid x:Name="LibraryGrid" MinCellWidth="210" Gap="12" StretchLastRow="False" />
+                <Border x:Name="LibraryEmpty" CornerRadius="12" BorderBrush="{ThemeResource CardStrokeBrush}" BorderThickness="1"
+                        Background="{ThemeResource FillBrush}" Padding="14" Visibility="Collapsed">
+                    <TextBlock Text="No wallpapers found in this folder. Place web wallpaper folders (containing project.json) or HTML files here, or choose from another location."
+                               TextWrapping="Wrap" Style="{StaticResource SubtitleStyle}" />
+                </Border>
+                <TextBlock Text="Click a card to select and load saved options. Double-click to apply immediately."
+                           TextWrapping="Wrap" Style="{StaticResource SubtitleStyle}" />
+            </StackPanel>
+        </Border>
+
+        <!-- Global music library -->
+        <Border CornerRadius="16" BorderBrush="{ThemeResource CardStrokeBrush}" BorderThickness="1"
+                Background="{ThemeResource CardBrush}" Padding="20">
+            <StackPanel Spacing="14">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="Global music library" Style="{StaticResource SectionStyle}" Margin="0" />
+                        <TextBlock x:Name="GlobalLibrarySummary" Style="{StaticResource SubtitleStyle}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Content="Refresh" Click="OnRefreshGlobalLibrary" VerticalAlignment="Center" />
+                </Grid>
+
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ComboBox x:Name="GlobalGroupCombo" HorizontalAlignment="Stretch" SelectionChanged="OnGlobalGroupSelectionChanged" />
+                    <Button Grid.Column="1" Content="New playlist" Click="OnNewGlobalGroup" />
+                    <Button Grid.Column="2" x:Name="RenameGlobalGroupBtn" Content="Rename" Click="OnRenameGlobalGroup" />
+                    <Button Grid.Column="3" x:Name="DeleteGlobalGroupBtn" Content="Delete" Click="OnDeleteGlobalGroup" />
+                </Grid>
+
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Content="Add audio files…" Click="OnGlobalAddFiles" />
+                    <Button Content="Link music folder…" Click="OnGlobalAddFolder" />
+                </StackPanel>
+
+                <StackPanel x:Name="GlobalFoldersHost" Spacing="6" Visibility="Collapsed" />
+
+                <ListView x:Name="GlobalTrackList"
+                          CanReorderItems="True" AllowDrop="True" SelectionMode="None"
+                          MaxHeight="280"
+                          ItemTemplate="{StaticResource MusicTrackTemplate}" />
+
+                <Border x:Name="GlobalTrackEmpty" CornerRadius="12" BorderBrush="{ThemeResource CardStrokeBrush}" BorderThickness="1"
+                        Background="{ThemeResource FillBrush}" Padding="14" Visibility="Collapsed">
+                    <TextBlock Text="This global playlist is empty. Add .mp3, .ogg, .flac, .wav or .m4a files, or link a local music folder. Original audio files on disk are never copied or deleted."
+                               TextWrapping="Wrap" Style="{StaticResource SubtitleStyle}" />
+                </Border>
+            </StackPanel>
+        </Border>
+
+        <!-- Selected wallpaper & per-wallpaper music -->
+        <Border CornerRadius="16" BorderBrush="{ThemeResource CardStrokeBrush}" BorderThickness="1"
+                Background="{ThemeResource CardBrush}" Padding="20">
+            <StackPanel Spacing="15">
+                <Border x:Name="PosterFrame" CornerRadius="10" Height="220" Visibility="Collapsed">
+                    <Image x:Name="Poster" Stretch="Uniform" />
+                </Border>
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="5" VerticalAlignment="Center">
+                        <TextBlock Text="Local web wallpaper" Style="{StaticResource SectionStyle}" Margin="0" />
+                        <TextBlock x:Name="SelectedTitle" FontSize="19" FontFamily="{StaticResource EmphasisFont}"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="FilePath" Opacity="0.68" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Content="Choose from other location" Click="Choose" VerticalAlignment="Center" />
+                </Grid>
+                <TextBlock Text="Choose project.json for a web package, or a self-contained HTML file. External requests are blocked."
+                           TextWrapping="Wrap" Style="{StaticResource SubtitleStyle}" />
+                <StackPanel Orientation="Horizontal" Spacing="10" x:Name="Actions">
+                    <Button x:Name="ApplyButton" Content="Apply wallpaper" Style="{StaticResource PrimaryButtonStyle}" Click="Apply" />
+                    <Button x:Name="PauseButton" Content="Pause" Click="TogglePause" />
+                    <Button x:Name="StopButton" Content="Turn off wallpaper" Click="Stop" />
+                </StackPanel>
+
+                <!-- Quick playback control strip -->
+                <Border x:Name="QuickMusicBar" CornerRadius="12" BorderBrush="{ThemeResource CardStrokeBrush}" BorderThickness="1"
+                        Background="{ThemeResource FillBrush}" Padding="14,10" Visibility="Collapsed">
+                    <StackPanel Spacing="8">
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2">
+                                <TextBlock x:Name="QuickTrackTitle" FontFamily="{StaticResource EmphasisFont}" FontSize="13.5"
+                                           TextTrimming="CharacterEllipsis" MaxLines="1" />
+                                <TextBlock x:Name="QuickTrackPolicy" Style="{StaticResource SubtitleStyle}" FontSize="11.5"
+                                           TextTrimming="CharacterEllipsis" MaxLines="1" />
+                            </StackPanel>
+                            <TextBlock Grid.Column="1" x:Name="QuickTrackTime" Style="{StaticResource SubtitleStyle}"
+                                       VerticalAlignment="Center" FontSize="12" />
+                        </Grid>
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" Width="34" Height="32" Padding="0" Click="OnQuickPrevClicked">
+                                <FontIcon Glyph="&#xE892;" FontSize="12" />
+                            </Button>
+                            <Button Grid.Column="1" Width="36" Height="32" Padding="0" Style="{StaticResource PrimaryButtonStyle}" Click="OnQuickPlayPauseClicked">
+                                <FontIcon x:Name="QuickPlayIcon" Glyph="&#xE768;" FontSize="13" />
+                            </Button>
+                            <Button Grid.Column="2" Width="34" Height="32" Padding="0" Click="OnQuickNextClicked">
+                                <FontIcon Glyph="&#xE893;" FontSize="12" />
+                            </Button>
+                            <Button Grid.Column="3" x:Name="QuickLoopBtn" Height="32" Padding="10,0" Click="OnQuickLoopClicked">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon x:Name="QuickLoopIcon" Glyph="&#xE8EE;" FontSize="12" />
+                                    <TextBlock x:Name="QuickLoopText" FontSize="12" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                            <FontIcon Grid.Column="4" Glyph="&#xE767;" FontSize="13" Margin="8,0,0,0" Opacity="0.78" VerticalAlignment="Center" />
+                            <Slider Grid.Column="5" x:Name="QuickVolumeSlider" Minimum="0" Maximum="100" StepFrequency="1"
+                                    VerticalAlignment="Center" ValueChanged="OnQuickVolumeChanged" />
+                            <TextBlock Grid.Column="6" x:Name="QuickVolumeLabel" Width="38" TextAlignment="Right"
+                                       Style="{StaticResource SubtitleStyle}" VerticalAlignment="Center" FontSize="12" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <InfoBar x:Name="Notice" IsOpen="False" IsClosable="True" Severity="Error" />
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="4" VerticalAlignment="Center">
+                        <TextBlock Text="Wallpaper sound" Style="{StaticResource RowTitleStyle}" />
+                        <TextBlock Text="Allow the wallpaper's own music or playlist playback while plugged in. Click Apply wallpaper to save."
+                                   TextWrapping="Wrap" Style="{StaticResource SubtitleStyle}" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1" x:Name="SoundToggle" VerticalAlignment="Center" />
+                </Grid>
+
+                <!-- Per-wallpaper background playlist configuration -->
+                <StackPanel x:Name="WallpaperMusicSection" Spacing="12" Padding="0,4,0,0">
+                    <Rectangle Height="1" Fill="{ThemeResource CardStrokeBrush}" />
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="Background music source" Style="{StaticResource RowTitleStyle}" />
+                            <TextBlock Text="Assign a dedicated playlist to this wallpaper, use the global music library, or keep its built-in audio."
+                                       TextWrapping="Wrap" Style="{StaticResource SubtitleStyle}" />
+                        </StackPanel>
+                        <ComboBox Grid.Column="1" x:Name="MusicSourceCombo" MinWidth="240" SelectionChanged="OnMusicSourceChanged" />
+                    </Grid>
+
+                    <StackPanel x:Name="HostMusicOptionsPanel" Spacing="12" Visibility="Collapsed">
+                        <Grid x:Name="WallpaperGlobalGroupRow" ColumnSpacing="16" Visibility="Collapsed">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="Global playlist group" Style="{StaticResource RowTitleStyle}" />
+                                <TextBlock Text="Play all groups together or pick one specific playlist from the global library."
+                                           TextWrapping="Wrap" Style="{StaticResource SubtitleStyle}" />
+                            </StackPanel>
+                            <ComboBox Grid.Column="1" x:Name="WallpaperGlobalGroupCombo" MinWidth="240"
+                                      SelectionChanged="OnWallpaperGlobalGroupChanged" />
+                        </Grid>
+
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="Keep music playing when desktop is covered" Style="{StaticResource RowTitleStyle}" />
+                                <TextBlock Text="The wallpaper visual renderer still suspends at 60% coverage to save GPU while only audio keeps playing."
+                                           TextWrapping="Wrap" Style="{StaticResource SubtitleStyle}" />
+                            </StackPanel>
+                            <ToggleSwitch Grid.Column="1" x:Name="PlayWhenCoveredToggle" VerticalAlignment="Center"
+                                          Toggled="OnMusicOptionToggled" />
+                        </Grid>
+
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="Show wallpaper music in Dynamic Island" Style="{StaticResource RowTitleStyle}" />
+                                <TextBlock Text="Display track title and playback controls inside the Dynamic Island media tab."
+                                           TextWrapping="Wrap" Style="{StaticResource SubtitleStyle}" />
+                            </StackPanel>
+                            <ToggleSwitch Grid.Column="1" x:Name="ShowInIslandToggle" VerticalAlignment="Center"
+                                          Toggled="OnMusicOptionToggled" />
+                        </Grid>
+
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Loop mode" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center" />
+                            <ComboBox Grid.Column="1" x:Name="WallpaperLoopCombo" MinWidth="240"
+                                      SelectionChanged="OnWallpaperLoopChanged" />
+                        </Grid>
+
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Playlist volume" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center" />
+                            <Slider Grid.Column="1" x:Name="WallpaperVolumeSlider" Minimum="0" Maximum="100" StepFrequency="1"
+                                    VerticalAlignment="Center" ValueChanged="OnWallpaperVolumeChanged" />
+                            <TextBlock Grid.Column="2" x:Name="WallpaperVolumeLabel" Width="42" TextAlignment="Right"
+                                       Style="{StaticResource SubtitleStyle}" VerticalAlignment="Center" />
+                        </Grid>
+
+                        <StackPanel x:Name="WallpaperPlaylistEditor" Spacing="10" Visibility="Collapsed">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="Add audio files…" Click="OnWallpaperAddFiles" />
+                                <Button Content="Link folder…" Click="OnWallpaperAddFolder" />
+                                <Button x:Name="CopyFromGlobalBtn" Content="Copy from global playlist" Click="OnCopyFromGlobalClicked" />
+                            </StackPanel>
+                            <StackPanel x:Name="WallpaperFoldersHost" Spacing="6" Visibility="Collapsed" />
+                            <ListView x:Name="WallpaperTrackList"
+                                      CanReorderItems="True" AllowDrop="True" SelectionMode="None"
+                                      MaxHeight="260"
+                                      ItemTemplate="{StaticResource MusicTrackTemplate}" />
+                            <Border x:Name="WallpaperTrackEmpty" CornerRadius="12" BorderBrush="{ThemeResource CardStrokeBrush}" BorderThickness="1"
+                                    Background="{ThemeResource FillBrush}" Padding="14" Visibility="Collapsed">
+                                <TextBlock Text="No tracks in this wallpaper's dedicated playlist yet. Add audio files, link a folder, or copy from a global playlist."
+                                           TextWrapping="Wrap" Style="{StaticResource SubtitleStyle}" />
+                            </Border>
+                        </StackPanel>
+                    </StackPanel>
+                </StackPanel>
+
+                <TextBlock x:Name="RunState" TextWrapping="Wrap" Style="{StaticResource SubtitleStyle}" />
+            </StackPanel>
+        </Border>
+
+        <Border CornerRadius="16" Background="{ThemeResource CardBrush}" BorderBrush="{ThemeResource CardStrokeBrush}" BorderThickness="1" Padding="20">
+            <StackPanel Spacing="10">
+                <TextBlock Text="Automatic power modes" FontFamily="{StaticResource EmphasisFont}" FontSize="17" />
+                <TextBlock Text="Plugged in · Immersive" Style="{StaticResource RowTitleStyle}" />
+                <TextBlock Text="Mouse movement, clicks and scrolling on empty desktop space. Desktop icons keep their normal behavior."
+                           TextWrapping="Wrap" Style="{StaticResource SubtitleStyle}" />
+                <TextBlock Text="On battery · Power saving" Style="{StaticResource RowTitleStyle}" />
+                <TextBlock Text="Reduced frame rate, muted audio and no input forwarding." TextWrapping="Wrap"
+                           Style="{StaticResource SubtitleStyle}" />
+                <TextBlock Text="Each display pauses at 60% coverage. After all displays stay paused for one minute, the browser closes. The wallpaper reloads on resume."
+                           TextWrapping="Wrap" Style="{StaticResource SubtitleStyle}" />
+            </StackPanel>
+        </Border>
+        <Border x:Name="SpectrumCard" CornerRadius="16" Background="{ThemeResource CardBrush}"
+                BorderBrush="{ThemeResource CardStrokeBrush}" BorderThickness="1" Padding="20" Visibility="Collapsed">
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Spacing="6">
+                    <TextBlock Text="React to system audio" Style="{StaticResource RowTitleStyle}" />
+                    <TextBlock Text="Optional. While plugged in and playing, share only 128 frequency levels with this wallpaper. No microphone or recording. Select Apply wallpaper to save changes."
+                               Style="{StaticResource SubtitleStyle}" TextWrapping="Wrap" />
+                </StackPanel>
+                <ToggleSwitch Grid.Column="1" x:Name="SpectrumToggle" VerticalAlignment="Center" />
+            </Grid>
+        </Border>
+        <StackPanel x:Name="Options" Spacing="12" />
+    </StackPanel>
+</UserControl>

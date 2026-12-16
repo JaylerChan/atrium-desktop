@@ -21,7 +21,7 @@ public sealed partial class MainWindow
 
     private void UpdateReadout()
     {
-        if (_page != 1) return;
+        if (_page != SettingsPageId.Shape) return;
         if (_readout.Count == 0)
         {
             foreach (string? name in new[] { Loc.T("Height"), Loc.T("Corner radius"), Loc.T("Width"), Loc.T("Outline") })
@@ -255,7 +255,7 @@ public sealed partial class MainWindow
 
     private void OnNotifyStageSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (_windowLoaded && _page == 3 &&
+        if (_windowLoaded && _page == SettingsPageId.Notifications &&
             Math.Abs(e.NewSize.Width - e.PreviousSize.Width) + Math.Abs(e.NewSize.Height - e.PreviousSize.Height) > 0.5)
         {
             ShowNotifyPreview(false);
@@ -403,7 +403,7 @@ public sealed partial class MainWindow
 
     private void OnWidgetStageSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (_windowLoaded && _page == 4 && Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 0.5) ShowWidgetMap();
+        if (_windowLoaded && _page == SettingsPageId.Widgets && Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 0.5) ShowWidgetMap();
     }
 
     // A widget on the map: where it is in the core's grid, its card (its glass and its face), and
@@ -582,10 +582,10 @@ public sealed partial class MainWindow
                 NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size,
                 EnableRaisingEvents = true,
             };
-            void OnChanged(object _1, FileSystemEventArgs _2) => DispatcherQueue.TryEnqueue(() => { if (_page == 4) ShowWidgetMap(); });
+            void OnChanged(object _1, FileSystemEventArgs _2) => DispatcherQueue.TryEnqueue(() => { if (_page == SettingsPageId.Widgets) ShowWidgetMap(); });
             _widgetWatcher.Changed += OnChanged;
             _widgetWatcher.Created += OnChanged;
-            _widgetWatcher.Renamed += (_, _) => DispatcherQueue.TryEnqueue(() => { if (_page == 4) ShowWidgetMap(); });
+            _widgetWatcher.Renamed += (_, _) => DispatcherQueue.TryEnqueue(() => { if (_page == SettingsPageId.Widgets) ShowWidgetMap(); });
         }
 
         // Match the selected desktop's grid, including mixed scaling.

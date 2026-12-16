@@ -6,6 +6,7 @@
 #include "render/glass_renderer.h"
 #include "render/panel_glass_host.h"
 
+#include <dxgi1_3.h>
 #include <psapi.h>
 
 #include <algorithm>
@@ -24,6 +25,18 @@ using WaitClockFn = DWORD(WINAPI*)(UINT, const HANDLE*, DWORD);
 const WaitClockFn kWaitForCompositorClock = reinterpret_cast<WaitClockFn>(GetProcAddress(LoadLibraryW(L"dcomp.dll"), "DCompositionWaitForCompositorClock"));
 
 constexpr DWORD kStaleMs = 2000; // present at least this often (echo filter cap)
+constexpr ULONGLONG kIdleTrimDelayMs = 30'000;
+constexpr ULONGLONG kIdleTrimCooldownMs = 120'000;
+
+void TrimDxgiDevice(const Gpu& gpu)
+{
+    if (!gpu.device)
+        return;
+    if (gpu.context)
+        gpu.context->Flush();
+    if (auto dxgi3 = gpu.device.try_as<IDXGIDevice3>())
+        dxgi3->Trim();
+}
 
 struct RenderMinuteStats {
     unsigned frames = 0;
@@ -675,9 +688,40 @@ struct BarRender {
         return true;
     }
 
+    void MaybeTrimIdleGpu(const Gpu& gpu, const GlassRenderer& renderer, const PanelGlassHost& panelHost)
+    {
+        const ULONGLONG now = GetTickCount64();
+        const bool panelClosed = snap.panels.size() < lastPanelCount;
+        const bool barHid = lastVisibleState && !snap.visible;
+        const bool genieEnded = wasGenieActive && !genieActive;
+        const bool busy = animating || panelsMoving || genieActive || barOwed || owedBody || owedMusic ||
+                          panelHost.AnyOwed() || renderer.ReadbackPending() || panelHost.AnyReadbackPending();
+        if (panelClosed || barHid || genieEnded) {
+            trimPending = true;
+            lastBurstMs = now;
+        } else if (busy) {
+            lastBurstMs = now;
+        }
+        lastPanelCount = snap.panels.size();
+        lastVisibleState = snap.visible;
+        wasGenieActive = genieActive;
+
+        if (!trimPending || busy)
+            return;
+        if (now - lastBurstMs < kIdleTrimDelayMs)
+            return;
+        if (lastTrimMs != 0 && now - lastTrimMs < kIdleTrimCooldownMs)
+            return;
+        TrimDxgiDevice(gpu);
+        trimPending = false;
+        lastTrimMs = now;
+        Log(L"render: trimmed idle DXGI caches");
+    }
+
     bool StepFrame(const Gpu& gpu, std::unique_ptr<BackdropSource>& capture, GlassRenderer& renderer, BarPainter& painter, PanelGlassHost& panelHost,
                    GenieRenderer& genieRenderer, const HANDLE* handles, bool& pendingSnap, Bar::SessionEnd& stop)
     {
+        MaybeTrimIdleGpu(gpu, renderer, panelHost);
         if (WaitNextRenderTick(renderer, capture.get(), panelHost, handles, pendingSnap) == WAIT_OBJECT_0) {
             stop = Bar::SessionEnd::Exit;
             return false;
@@ -819,6 +863,13 @@ struct BarRender {
         }
         if (panelHost.InkDue())
             idle = std::min<DWORD>(idle, 250);
+        if (trimPending) {
+            const ULONGLONG now = GetTickCount64();
+            const ULONGLONG delayRem = (now - lastBurstMs) >= kIdleTrimDelayMs ? 0 : (kIdleTrimDelayMs - (now - lastBurstMs));
+            const ULONGLONG coolRem = (lastTrimMs == 0 || (now - lastTrimMs) >= kIdleTrimCooldownMs) ? 0 : (kIdleTrimCooldownMs - (now - lastTrimMs));
+            const DWORD trimWait = static_cast<DWORD>(std::min<ULONGLONG>(std::max(delayRem, coolRem) + 50, 60'000));
+            idle = std::min<DWORD>(idle, std::max<DWORD>(trimWait, 100));
+        }
         const bool readback = renderer.ReadbackPending() || panelHost.AnyReadbackPending();
         const DWORD w = WaitForMultipleObjects(hc, handles, FALSE, paced ? 6 : readback ? 3 : idle);
         ++tick;
@@ -858,6 +909,12 @@ struct BarRender {
     bool owedBody = false, owedMusic = false, pendingBackdropDirty = false;
     double readyStalledSinceMs = 0;
     uint64_t tick = 1; // compositor frames (every wake-up when not paced by the clock)
+    size_t lastPanelCount = 0;
+    bool lastVisibleState = false;
+    bool wasGenieActive = false;
+    bool trimPending = true; // also trim once after initial startup settles
+    ULONGLONG lastBurstMs = GetTickCount64();
+    ULONGLONG lastTrimMs = 0;
     winrt::com_ptr<ID3D11Texture2D> frozen; // --debug-capturable only
     RenderMinuteStats stats;
 };

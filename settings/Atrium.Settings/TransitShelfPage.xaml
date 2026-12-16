@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Atrium.Settings.TransitShelfPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Atrium.Settings">
+
+    <StackPanel Spacing="14">
+        <!-- ==== The shelf: files parked on the island ==== -->
+        <local:ToggleTile x:Name="ShelfSwitch"
+                          Title="File transit shelf"
+                          SwitchName="File transit shelf"
+                          Toggled="OnShelfSwitchToggled"
+                          Note="Store temporary file references on the island for cross-window drag-out without copying." />
+
+        <Border Style="{StaticResource TileStyle}">
+            <StackPanel Spacing="6">
+                <TextBlock Text="Auto-clean shelf items" Style="{StaticResource RowNoteStyle}" />
+                <local:SegmentTrack>
+                    <RadioButton x:Name="ShelfNever" GroupName="shelfdays" Content="Never" Tag="0"
+                                 Style="{StaticResource SegmentStyle}" Checked="OnShelfDaysChecked" />
+                    <RadioButton x:Name="Shelf1d" GroupName="shelfdays" Content="1 day" Tag="1"
+                                 Style="{StaticResource SegmentStyle}" Checked="OnShelfDaysChecked" />
+                    <RadioButton x:Name="Shelf7d" GroupName="shelfdays" Content="7 days" Tag="7"
+                                 Style="{StaticResource SegmentStyle}" Checked="OnShelfDaysChecked" />
+                    <RadioButton x:Name="Shelf30d" GroupName="shelfdays" Content="30 days" Tag="30"
+                                 Style="{StaticResource SegmentStyle}" Checked="OnShelfDaysChecked" />
+                </local:SegmentTrack>
+            </StackPanel>
+        </Border>
+
+        <!-- ==== Transfers: what comes in and what goes out ==== -->
+        <StackPanel Spacing="10">
+            <TextBlock Text="QuickDrop" Style="{StaticResource SectionStyle}" />
+
+            <local:ToggleTile x:Name="QuickDropSwitch"
+                              Title="Enable QuickDrop"
+                              SwitchName="Enable QuickDrop"
+                              Toggled="OnQuickDropToggled"
+                              Note="Announce this PC on the local network so nearby devices can send files here." />
+
+            <local:ToggleTile x:Name="AutoAcceptSwitch"
+                              Title="Auto-accept incoming files"
+                              SwitchName="Auto-accept incoming files"
+                              Toggled="OnAutoAcceptToggled"
+                              Note="Save incoming files automatically instead of asking on the Dynamic Island." />
+
+            <Border Style="{StaticResource TileStyle}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Name shown to other devices" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                    <TextBox x:Name="AliasBox" PlaceholderText="Computer name" LostFocus="OnAliasCommitted" KeyDown="OnAliasKeyDown" />
+                    <TextBlock x:Name="StatusText" Style="{StaticResource FootnoteStyle}" Text="Connecting to Atrium core" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+
+        <StackPanel Spacing="10">
+            <Grid>
+                <TextBlock Text="Nearby devices" Style="{StaticResource SectionStyle}" />
+                <Button x:Name="RefreshButton" Content="Refresh" HorizontalAlignment="Right" Click="OnRefreshClicked" />
+            </Grid>
+            <StackPanel x:Name="DeviceList" Spacing="8" />
+            <TextBlock x:Name="EmptyNote"
+                       Text="No other device is visible yet. Open LocalSend on your phone and keep both devices on the same Wi-Fi."
+                       Style="{StaticResource FootnoteStyle}" />
+        </StackPanel>
+
+        <StackPanel Spacing="10">
+            <Grid>
+                <TextBlock Text="Tailscale" Style="{StaticResource SectionStyle}" />
+                <Button x:Name="TailscaleRefreshButton" Content="Refresh" HorizontalAlignment="Right" Click="OnTailscaleRefreshClicked" />
+            </Grid>
+            <Border Style="{StaticResource TileStyle}">
+                <StackPanel Spacing="12">
+                    <TextBlock x:Name="TailscaleStatusText" Style="{StaticResource FootnoteStyle}" TextWrapping="Wrap" />
+                    <StackPanel x:Name="TailscalePeerList" Spacing="8" Visibility="Collapsed" />
+
+                    <Button x:Name="TailscaleInstallButton" Content="Install Tailscale" HorizontalAlignment="Left"
+                            Click="OnTailscaleInstallClicked" Visibility="Collapsed" />
+
+                    <StackPanel x:Name="TailscaleJoinPanel" Spacing="8" Visibility="Collapsed">
+                        <TextBlock Text="Paste an auth key to join the tailnet without the Tailscale app."
+                                   Style="{StaticResource FootnoteStyle}" TextWrapping="Wrap" />
+                        <PasswordBox x:Name="TailscaleKeyBox" PlaceholderText="tskey-auth-" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="TailscaleJoinButton" Content="Join" Click="OnTailscaleJoinClicked" />
+                            <Button x:Name="TailscaleKeyLinkButton" Content="Get an auth key" Click="OnTailscaleKeyLinkClicked" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel x:Name="TailscaleControls" Spacing="10" Visibility="Collapsed">
+                        <local:ToggleTile x:Name="TailscaleConnectSwitch" Title="Connected"
+                                          SwitchName="Tailscale connected" Toggled="OnTailscaleConnectToggled" Flat="True"
+                                          Note="Disconnect keeps the login; reconnect needs no sign-in." />
+                        <local:ToggleTile x:Name="TailscaleUnattendedSwitch" Title="Unattended mode"
+                                          SwitchName="Tailscale unattended mode" Toggled="OnTailscaleUnattendedToggled" Flat="True"
+                                          Note="Keep Tailscale running after sign-out and at startup." />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+
+        <Border Style="{StaticResource TileStyle}">
+            <StackPanel Spacing="10">
+                <TextBlock Text="Send to an address" Style="{StaticResource RowTitleStyle}" FontSize="14" />
+                <TextBlock Text="Use the device IP directly when discovery is blocked (for example over Tailscale)."
+                           Style="{StaticResource FootnoteStyle}" TextWrapping="Wrap" />
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="ManualTargetBox" PlaceholderText="100.x.y.z[:53317]"
+                             VerticalAlignment="Center" />
+                    <Button x:Name="ManualSendButton" Grid.Column="1" Content="QuickDrop"
+                            Click="OnManualSendClicked" />
+                </Grid>
+            </StackPanel>
+        </Border>
+
+        <StackPanel x:Name="TransferSection" Spacing="10" Visibility="Collapsed">
+            <TextBlock Text="Transfers" Style="{StaticResource SectionStyle}" />
+            <StackPanel x:Name="TransferList" Spacing="8" />
+        </StackPanel>
+
+        <TextBlock Text="Files arrive in your Downloads folder, inside QuickDrop, and are added to the File Shelf."
+                   Style="{StaticResource FootnoteStyle}" />
+    </StackPanel>
+</UserControl>

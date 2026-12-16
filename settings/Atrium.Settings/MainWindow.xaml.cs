@@ -67,10 +67,11 @@ public sealed partial class MainWindow : Window, IDisposable
 
     private static string[] PageTitles =>
     [
-        Loc.T("Material"), Loc.T("Shape"), Loc.T("Taskbar"), Loc.T("Notifications"), Loc.T("Widgets"),
-        Loc.T("Stage Manager"), Loc.T("Displays"), Loc.T("System"), Loc.T("Design language"), Loc.T("About"),
+        Loc.T("Material"), Loc.T("Shape"), Loc.T("Taskbar"), Loc.T("Notifications & Island"), Loc.T("Widgets"),
+        Loc.T("Stage Manager & Freeze"), Loc.T("Displays"), Loc.T("System"), Loc.T("Design language"), Loc.T("About"),
         Loc.T("Start menu"), Loc.T("Tray"), Loc.T("Status bar"), Loc.T("Time"), Loc.T("Input method"), Loc.T("Now Playing"), Loc.T("File Stacks"),
-        Loc.T("Launchpad"), Loc.T("Menu bar"),
+        Loc.T("Launchpad"), Loc.T("Menu bar"), Loc.T("Performance monitor"), Loc.T("Hot corners"),
+        Loc.T("Memory cleaner"), Loc.T("AI usage & quotas"), Loc.T("Live wallpaper"),
     ];
 
     private readonly CoreClient _client = new();
@@ -79,13 +80,16 @@ public sealed partial class MainWindow : Window, IDisposable
     private SliderTile? _widthTile;
     private readonly List<(uint Rgb, Button Button, FrameworkElement Ring)> _tintButtons = [];
     private bool _loading;
+    private bool _syncingIslandFont;
     private bool _previewBusy, _previewPending;
     private Task<bool>? _saveTask;
     private bool _closePending, _closeAfterCore;
     private ContentDialog? _dialog; // the one shown (AskAsync)
     private readonly FrameworkElement[] _mains = [];
     private readonly FrameworkElement?[] _sides = [];
-    private int _page;
+    private SettingsPageId _page;
+    private static bool IsHeroPage(SettingsPageId page) => page is SettingsPageId.Material or SettingsPageId.Shape or SettingsPageId.Dock;
+    private static bool IsModulePage(SettingsPageId page) => page is >= SettingsPageId.StartMenu and not SettingsPageId.Wallpaper;
     private bool _windowLoaded;
     private bool _folded; // a narrow window: the inspector's groups under the workspace
     private int _flashId;
@@ -151,7 +155,12 @@ public sealed partial class MainWindow : Window, IDisposable
         VisibilityChanged += OnWindowVisibilityChanged;
         _updateMessage = (handle, message, wparam, lparam, id, data) =>
         {
-            if (message == App.OpenPageMessage) { if (wparam.ToUInt64() < (ulong)_mains.Length) SelectPage((int)wparam.ToUInt64()); return IntPtr.Zero; }
+            if (message == App.OpenPageMessage)
+            {
+                if (wparam.ToUInt64() < (ulong)_mains.Length) SelectPage((SettingsPageId)(int)wparam.ToUInt64());
+                Activate();
+                return IntPtr.Zero;
+            }
             if (message == App.CloseForUninstallMessage) { _client.Dispose(); Close(); return IntPtr.Zero; }
             if (message == 0x02E0) UpdateWindowMinimumSize((uint)(wparam.ToUInt64() & 0xFFFF), lparam);
             if (message is 0x007E or 0x02E0 || (message == 0x001A && wparam.ToUInt64() == 0x002F))
@@ -183,12 +192,14 @@ public sealed partial class MainWindow : Window, IDisposable
         _mains =
         [
             MainMaterial, MainShape, MainDock, MainNotify, MainWidgets, MainStage, MainDisplays, MainSystem, DesignStack, MainAbout,
-            MainStart, MainTray, MainStatus, MainClock, MainIme, ExtrasPage(NowPlayingPage), ExtrasPage(StacksPage), ExtrasPage(LaunchpadPage), MainMenuBar,
+            MainStart, MainTray, MainStatus, MainClock, MainIme, ExtrasPage(SettingsPageId.NowPlaying), ExtrasPage(SettingsPageId.FileStacks), ExtrasPage(SettingsPageId.Launchpad), MainMenuBar,
+            MainStats, MainWindowEnhance, MainMemClean, MainAiUsage, MainWallpaper,
         ];
         _sides =
         [
             SideMaterial, SideShape, SideDock, SideNotify, SideWidgets, SideStage, null, null, null, null,
-            SideStart, SideTray, SideStatus, SideClock, SideIme, ExtrasSide(NowPlayingPage), ExtrasSide(StacksPage), ExtrasSide(LaunchpadPage), SideMenuBar,
+            SideStart, SideTray, SideStatus, SideClock, null, ExtrasSide(SettingsPageId.NowPlaying), ExtrasSide(SettingsPageId.FileStacks), ExtrasSide(SettingsPageId.Launchpad), SideMenuBar,
+            null, null, null, null, null,
         ];
         InitDisplays();
         InitUpdates();
@@ -201,17 +212,19 @@ public sealed partial class MainWindow : Window, IDisposable
         PhotoChanged += () =>
         {
             if (!_windowLoaded) return;
-            if (_page == 4) { ShowWidgetMap(); RefreshGallery(); }
-            if (_page == 3) ShowNotifyPreview(false);
-            if (_page == 5) ShowStagePreview(false);
-            if (_page >= 10) ShowModulePreview(_page);
+            if (_page == SettingsPageId.Widgets) { ShowWidgetMap(); RefreshGallery(); }
+            if (_page == SettingsPageId.Notifications) ShowNotifyPreview(false);
+            if (_page == SettingsPageId.StageManager) ShowStagePreview(false);
+            if (_page == SettingsPageId.PerformanceMonitor) RefreshStatsPreview();
+            if (IsModulePage(_page)) ShowModulePreview(_page);
         };
         MainAbout.PathLabel.Text = CoreClient.SettingsPath;
         var v = typeof(MainWindow).Assembly.GetName().Version;
         MainAbout.VersionLabel.Text = Loc.F("Version {0}", v?.ToString(3) ?? "1.0.0");
         ShowStatus(false);
         // `--page widgets` (the widgets' menu): open on that page.
-        int page = startPage >= 0 ? startPage : App.PageFromArgs(Environment.GetCommandLineArgs()) ?? 0;
+        int rawPage = startPage >= 0 ? startPage : App.PageFromArgs(Environment.GetCommandLineArgs()) ?? (int)SettingsPageId.Material;
+        var page = rawPage >= 0 && rawPage < _mains.Length ? (SettingsPageId)rawPage : SettingsPageId.Material;
         SelectPage(page);
         _ = ConnectAndLoadAsync();
     }
@@ -219,12 +232,36 @@ public sealed partial class MainWindow : Window, IDisposable
     private void BindPages()
     {
         MainSystem.Bind(() => CurrentSettings, () => _loading, Changed);
+        MainStats.Bind(() => CurrentSettings, () => _loading, () =>
+        {
+            Changed();
+            RefreshStatsPreview();
+            if (SideMenuBar.MenuBarSwitch.IsOn != CurrentSettings.MenuBar)
+            {
+                bool was = _loading;
+                _loading = true;
+                LoadMenuBarPage();
+                _loading = was;
+            }
+            else
+            {
+                RefreshMenuBarPreview();
+            }
+        });
+        MainStats.AdminActionClicked += OnAdminActionClick;
+        MainImeAssistant.Bind(() => CurrentSettings, () => _loading, Changed, _client, () => { if (_page == SettingsPageId.InputMethod) ShowModulePreview(SettingsPageId.InputMethod); });
+        MainWindowEnhance.Bind(() => CurrentSettings, () => _loading, Changed, _client);
+        MainMemClean.Bind(() => CurrentSettings, () => _loading, Changed, _client);
+        MainAiUsage.Bind(_client);
         SideStart.Bind(() => CurrentSettings, () => _loading, Changed);
+        IslandPanel.Bind(() => CurrentSettings, () => _loading, Changed, _client);
         SideStage.Bind(() => CurrentSettings, () => _loading, refreshPreview =>
         {
             Changed();
-            if (refreshPreview && _page == 5) ShowStagePreview(true);
+            if (refreshPreview && _page == SettingsPageId.StageManager) ShowStagePreview(true);
         });
+        MainStageFreeze.Bind(_client);
+        MainSnapZones.Bind(() => CurrentSettings, () => _loading, Changed, _client);
         SideWidgets.Bind(
             () => CurrentSettings,
             () => _loading,
@@ -234,8 +271,8 @@ public sealed partial class MainWindow : Window, IDisposable
                 ShowWidgetMap();
                 Changed();
             },
-            () => { Changed(); if (_page == 4) { ShowWidgetMap(); RefreshGallery(); } },
-            () => { Changed(); if (_page == 4) { ShowWidgetMap(); RefreshGallery(); } },
+            () => { Changed(); if (_page == SettingsPageId.Widgets) { ShowWidgetMap(); RefreshGallery(); } },
+            () => { Changed(); if (_page == SettingsPageId.Widgets) { ShowWidgetMap(); RefreshGallery(); } },
             Changed);
     }
 
@@ -403,9 +440,15 @@ public sealed partial class MainWindow : Window, IDisposable
         { "fastest" => GenieSpeedFastest, "fast" => GenieSpeedFast, "slow" => GenieSpeedSlow, _ => GenieSpeedNormal }).IsChecked = true;
         HideBodySwitch.IsOn = CurrentSettings.NotifyHideBody;
         NotifyFullscreenSwitch.IsOn = CurrentSettings.NotifyFullscreen;
-        ImeStatusSwitch.IsOn = CurrentSettings.ImeStatus;
-        ImeBubbleSwitch.IsOn = CurrentSettings.ImeBubble;
-        ImeBubbleSwitch.IsEnabled = CurrentSettings.ImeStatus;
+        NotifyCardsSwitch.IsOn = CurrentSettings.NotifyCardsEnabled;
+        IslandEnabledSwitch.IsOn = CurrentSettings.IslandEnabled;
+        HideBannersSwitch.IsOn = CurrentSettings.HideBanners;
+        IslandEmbedSwitch.IsOn = CurrentSettings.IslandEmbedMenuBar;
+        IslandHoverSwitch.IsOn = CurrentSettings.IslandHoverExpand;
+        IslandGenieSwitch.IsOn = CurrentSettings.IslandGenieEffect;
+        SyncIslandFontControls(CurrentSettings.IslandFontSize);
+        IslandPanel.Load(CurrentSettings);
+        MainImeAssistant.Load(CurrentSettings);
         bool notifyCorner = BarSettings.NotifyCorners.Contains(CurrentSettings.NotifyPlacement);
         if (notifyCorner) _notifyCorner = CurrentSettings.NotifyPlacement;
         (notifyCorner ? NotifyAtCorner : NotifyAtDock).IsChecked = true;
@@ -417,10 +460,26 @@ public sealed partial class MainWindow : Window, IDisposable
         LoadExtras();
         BarSwitch.IsOn = CurrentSettings.Bar;
         UpdateBarModule();
+        UpdateNotifyModeUi();
         SideWidgets.Load(CurrentSettings);
         SideStage.Load(CurrentSettings);
+        MainSnapZones.Load(CurrentSettings);
         RebuildExcluded();
         MainSystem.Load(CurrentSettings);
+        MainStats.Load(CurrentSettings);
+        MainWindowEnhance.Load(CurrentSettings);
+        MainMemClean.Load(CurrentSettings);
+        if (_page == SettingsPageId.Notifications && _client.Connected) IslandPanel.EnsureModelsLoaded();
+        if (_page == SettingsPageId.StageManager && _client.Connected)
+        {
+            MainStageFreeze.RefreshFromCore();
+            MainSnapZones.RefreshFromCore();
+        }
+        if (_page == SettingsPageId.InputMethod && _client.Connected) MainImeAssistant.RefreshFromCore();
+        if (_page == SettingsPageId.WindowEnhance) MainWindowEnhance.RefreshFromCore();
+        if (_page == SettingsPageId.MemoryCleaner && _client.Connected) MainMemClean.RefreshStatusFromCore();
+        if (_page == SettingsPageId.AiUsage && _client.Connected) MainAiUsage.RefreshFromCore();
+        RefreshStatsPreview();
         MainAbout.Load(CurrentSettings);
         (CurrentSettings.StatusStyle == "icons" ? StatusIcons : StatusRing).IsChecked = true;
         (CurrentSettings.AutoHide switch { "never" => HideNever, "always" => HideAlways, _ => HideFullscreen }).IsChecked = true;
@@ -536,14 +595,6 @@ public sealed partial class MainWindow : Window, IDisposable
         RiseNearSwitch.IsHitTestVisible = CurrentSettings.HoverRise;
     }
 
-    private void OnImeStatusToggled(object sender, RoutedEventArgs e)
-    {
-        if (_loading) return;
-        CurrentSettings.ImeStatus = ImeStatusSwitch.IsOn;
-        ImeBubbleSwitch.IsEnabled = ImeStatusSwitch.IsOn; // the bubble announces what the status reads
-        Changed();
-    }
-
     // The bar module: off, its own options and the notification cards have nothing to act on.
     private void OnBarToggled(object sender, RoutedEventArgs e)
     {
@@ -555,11 +606,130 @@ public sealed partial class MainWindow : Window, IDisposable
 
     private void UpdateBarModule()
     {
-        foreach (var part in new FrameworkElement[] { DockContent, DockLayout, SideNotify })
+        foreach (var part in new FrameworkElement[] { DockContent, DockLayout, NotifyTaskbarSection })
         {
             part.Opacity = CurrentSettings.Bar ? 1 : 0.45;
             part.IsHitTestVisible = CurrentSettings.Bar;
         }
+        UpdateNotifyModeUi();
+    }
+
+    private void UpdateNotifyModeUi()
+    {
+        bool notifyActive = CurrentSettings.Bar || CurrentSettings.IslandEnabled;
+        bool cardsActive = CurrentSettings.NotifyCardsEnabled && notifyActive;
+        NotifyPopupSection.Opacity = cardsActive ? 1 : 0.45;
+        NotifyPopupSection.IsHitTestVisible = cardsActive;
+
+        HideBannersSwitch.Opacity = notifyActive ? 1 : 0.45;
+        HideBannersSwitch.IsHitTestVisible = notifyActive;
+        HideBannersSwitch.IsEnabled = notifyActive;
+
+        bool islandOn = CurrentSettings.IslandEnabled;
+        IslandOptionsSection.Opacity = islandOn ? 1 : 0.45;
+        IslandOptionsSection.IsHitTestVisible = islandOn;
+        IslandPanel.Opacity = islandOn ? 1 : 0.45;
+        IslandPanel.IsHitTestVisible = islandOn;
+    }
+
+    private void OnNotifyCardsToggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        CurrentSettings.NotifyCardsEnabled = NotifyCardsSwitch.IsOn;
+        UpdateNotifyModeUi();
+        Changed();
+    }
+
+    private void OnIslandEnabledToggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        CurrentSettings.IslandEnabled = IslandEnabledSwitch.IsOn;
+        UpdateNotifyModeUi();
+        Changed();
+    }
+
+    private void OnHideBannersToggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        CurrentSettings.HideBanners = HideBannersSwitch.IsOn;
+        Changed();
+    }
+
+    private void OnIslandEmbedToggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        CurrentSettings.IslandEmbedMenuBar = IslandEmbedSwitch.IsOn;
+        Changed();
+    }
+
+    private void OnIslandHoverToggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        CurrentSettings.IslandHoverExpand = IslandHoverSwitch.IsOn;
+        Changed();
+    }
+
+    private void OnIslandGenieToggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        CurrentSettings.IslandGenieEffect = IslandGenieSwitch.IsOn;
+        Changed();
+    }
+
+    private void SyncIslandFontControls(int size)
+    {
+        int normalized = BarSettings.NormalizeIslandFontSize(size);
+        _syncingIslandFont = true;
+        try
+        {
+            IslandFontSizeBox.Value = normalized;
+            if (normalized is 12 or 14 or 16 or 18)
+            {
+                (normalized switch
+                {
+                    12 => IslandFont12,
+                    14 => IslandFont14,
+                    16 => IslandFont16,
+                    _ => IslandFont18,
+                }).IsChecked = true;
+            }
+            else
+            {
+                IslandFontTrack.ClearSelection();
+            }
+        }
+        finally
+        {
+            _syncingIslandFont = false;
+        }
+    }
+
+    private void ApplyIslandFontSize(int size)
+    {
+        int clamped = BarSettings.NormalizeIslandFontSize(size);
+        if (CurrentSettings.IslandFontSize != clamped)
+            Set(x => x.IslandFontSize = clamped);
+        SyncIslandFontControls(clamped);
+    }
+
+    private void OnIslandFontPresetChecked(object s, RoutedEventArgs e)
+    {
+        if (_loading || _syncingIslandFont) return;
+        if (s is RadioButton { Tag: string tag } && int.TryParse(tag, out int size))
+            ApplyIslandFontSize(size);
+    }
+
+    private void OnIslandFontSizeBoxChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (_loading || _syncingIslandFont || double.IsNaN(args.NewValue) || !double.IsFinite(args.NewValue)) return;
+        int clamped = BarSettings.NormalizeIslandFontSize((int)Math.Round(args.NewValue, MidpointRounding.AwayFromZero));
+        ApplyIslandFontSize(clamped);
+    }
+
+    private void OnIslandFontSizeBoxLostFocus(object sender, RoutedEventArgs e)
+    {
+        if (double.IsNaN(IslandFontSizeBox.Value) || !double.IsFinite(IslandFontSizeBox.Value))
+            SyncIslandFontControls(CurrentSettings.IslandFontSize);
     }
 
     private void OnAutoHideChecked(object sender, RoutedEventArgs e)
@@ -600,7 +770,6 @@ public sealed partial class MainWindow : Window, IDisposable
         GenieSpeedRow.Visibility = GenieSwitch.IsOn ? Visibility.Visible : Visibility.Collapsed;
     });
     private void OnGenieSpeedChecked(object s, RoutedEventArgs e) { if (s is RadioButton { Tag: string t }) Set(x => x.GenieSpeed = t); }
-    private void OnImeBubbleToggled(object s, RoutedEventArgs e) => Set(x => x.ImeBubble = ImeBubbleSwitch.IsOn);
     private void OnBarDodgeToggled(object s, RoutedEventArgs e) => Set(x => x.BarDodge = BarDodgeSwitch.IsOn);
     private void OnBarReserveToggled(object s, RoutedEventArgs e) => Set(x => x.BarReserve = BarReserveSwitch.IsOn);
     private void OnBarFullscreenHideToggled(object s, RoutedEventArgs e) => Set(x => x.BarFullscreenHide = BarFullscreenHideSwitch.IsOn);
@@ -814,6 +983,7 @@ public sealed partial class MainWindow : Window, IDisposable
         RootGrid.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
         Tokens.SetDark(dark);
         if (_moduleCards.Count > 0) RefreshModuleGallery();
+        RefreshStatsPreview();
         var bar = AppWindow.TitleBar;
         bar.ButtonForegroundColor = dark ? Colors.White : Colors.Black;
         bar.ButtonHoverForegroundColor = bar.ButtonPressedForegroundColor = bar.ButtonForegroundColor;

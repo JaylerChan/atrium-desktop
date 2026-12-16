@@ -36,9 +36,11 @@ public:
     explicit CalendarPanel(HINSTANCE instance);
 
     // anchor: the clock on screen; bar: the bar's glass shape.
-    void Open(RECT anchor, RECT bar);
+    void Open(RECT anchor, RECT bar, bool activate = true);
     void Close();
     bool Visible() const { return surface_.Visible(); }
+    RECT WindowRect() const { return surface_.Rect(); }
+    bool IsInteracting() const { return !pressed_.empty(); }
     ULONGLONG LastClosed() const { return lastClosed_; }
     void SetRadius(float dip)
     {
@@ -69,7 +71,7 @@ private:
     std::wstring HitAt(POINT pt) const;
     void Activate(const std::wstring& id);
     void ShowMonth(int y, int m, int direction);
-    void Place();
+    void Place(bool activate = true);
     float Hover(Canvas& c, const std::wstring& id, bool on);
     D2D1_SIZE_F Size() const;
     Surface surface_;

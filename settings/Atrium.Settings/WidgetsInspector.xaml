@@ -110,7 +110,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock x:Name="LocationSummaryText" FontSize="14"
-                                   Foreground="{ThemeResource InkBrush}" TextTrimming="CharacterEllipsis"
+                                   Foreground="{ThemeResource InkBrush}" TextWrapping="Wrap"
                                    VerticalAlignment="Center" />
                         <FontIcon x:Name="LocationChevron" Grid.Column="1" Glyph="&#xE70D;" FontSize="11"
                                   Foreground="{ThemeResource InkSecondaryBrush}" VerticalAlignment="Center" />
@@ -167,7 +167,7 @@
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="Country or region" Style="{StaticResource RowNoteStyle}" VerticalAlignment="Center" />
                                 <TextBlock x:Name="CountryPickerText" Grid.Column="1" FontSize="14" Foreground="{ThemeResource InkBrush}"
-                                           HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                           HorizontalAlignment="Right" TextWrapping="Wrap" VerticalAlignment="Center" />
                                 <FontIcon Grid.Column="2" Glyph="&#xE70D;" FontSize="10"
                                           Foreground="{ThemeResource InkSecondaryBrush}" VerticalAlignment="Center" />
                             </Grid>
@@ -184,7 +184,7 @@
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="Province or state" Style="{StaticResource RowNoteStyle}" VerticalAlignment="Center" />
                                 <TextBlock x:Name="RegionPickerText" Grid.Column="1" FontSize="14" Foreground="{ThemeResource InkBrush}"
-                                           HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                           HorizontalAlignment="Right" TextWrapping="Wrap" VerticalAlignment="Center" />
                                 <FontIcon Grid.Column="2" Glyph="&#xE70D;" FontSize="10"
                                           Foreground="{ThemeResource InkSecondaryBrush}" VerticalAlignment="Center" />
                             </Grid>
@@ -201,7 +201,7 @@
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="City" Style="{StaticResource RowNoteStyle}" VerticalAlignment="Center" />
                                 <TextBlock x:Name="CityPickerText" Grid.Column="1" FontSize="14" Foreground="{ThemeResource InkBrush}"
-                                           HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                           HorizontalAlignment="Right" TextWrapping="Wrap" VerticalAlignment="Center" />
                                 <FontIcon Grid.Column="2" Glyph="&#xE70D;" FontSize="10"
                                           Foreground="{ThemeResource InkSecondaryBrush}" VerticalAlignment="Center" />
                             </Grid>

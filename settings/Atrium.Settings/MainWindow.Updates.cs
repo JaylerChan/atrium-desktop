@@ -128,7 +128,7 @@ public sealed partial class MainWindow
         await QueueDownloadAsync(_latestRelease);
     }
 
-    private void OnOpenUpdate(object sender, RoutedEventArgs e) => SelectPage(9);
+    private void OnOpenUpdate(object sender, RoutedEventArgs e) => SelectPage(SettingsPageId.About);
 
     private async void OnCheckForUpdates(object sender, RoutedEventArgs e) => await CheckForUpdatesAsync();
 

@@ -19,7 +19,7 @@ namespace {
 
 constexpr int kProtocol = 1;
 constexpr DWORD kBuffer = 64 * 1024;
-constexpr size_t kMaxRequestBytes = 1024 * 1024;
+constexpr size_t kMaxRequestBytes = 16 * 1024 * 1024;
 constexpr size_t kMaxReplyBytes = 4 * 1024 * 1024;
 
 std::wstring Widen(const std::string& s)
@@ -142,7 +142,7 @@ bool SettingsServer::Save(const Settings& s, std::wstring* warning, std::wstring
         warning->clear();
     bool startupChanged = false;
     const bool ok = settingsPath_.empty() ? SaveSettings(s, error, &startupChanged) : SaveSettingsTo(settingsPath_, s, error);
-    if (ok && settingsPath_.empty() && startupChanged && !UpdateLogonTask(s.startOnLogin, s.startupMode)) {
+    if (ok && settingsPath_.empty() && startupChanged && !UpdateLogonTask(s.startOnLogin, s.startupMode, s.startupElevated, false)) {
         Log(L"settings: settings saved, but Windows startup could not be changed");
         if (warning)
             *warning = Tr(L"Settings were saved, but Windows startup could not be changed. Toggle Start with Windows again, then save.");
@@ -347,6 +347,44 @@ std::string SettingsServer::Handle(const std::string& request)
         DWORD_PTR added = 0;
         SendMessageTimeoutW(host_, WM_ATRIUM_ADD_WIDGET, WPARAM(widgetKind), LPARAM(widgetSize), SMTO_ABORTIFHUNG, 3000, &added);
         return added ? Reply(L"ok") : Reply(L"error", L"no room for another widget");
+    }
+    if (op == L"cli-models") {
+        if (!onQueryCliModels)
+            return Reply(L"error", L"cli manager unavailable");
+        const bool force = o.HasKey(L"force") && o.GetNamedValue(L"force").ValueType() == json::JsonValueType::Boolean && o.GetNamedBoolean(L"force");
+        return Narrow(onQueryCliModels(force));
+    }
+    if (op == L"open-translate") {
+        if (!host_)
+            return Reply(L"error", L"no host window");
+        PostMessageW(host_, WM_ATRIUM_OPEN_TRANSLATE, 0, 0);
+        return Reply(L"ok");
+    }
+    if (op == L"open-clipboard") {
+        if (!host_)
+            return Reply(L"error", L"no host window");
+        PostMessageW(host_, WM_ATRIUM_OPEN_CLIPBOARD, 0, 0);
+        return Reply(L"ok");
+    }
+    if (op == L"open-screenshot") {
+        if (!host_)
+            return Reply(L"error", L"no host window");
+        PostMessageW(host_, WM_ATRIUM_OPEN_SCREENSHOT, 0, 0);
+        return Reply(L"ok");
+    }
+    if (op == L"open-workspace") {
+        if (!host_)
+            return Reply(L"error", L"no host window");
+        PostMessageW(host_, WM_ATRIUM_OPEN_WORKSPACE, 0, 0);
+        return Reply(L"ok");
+    }
+    if (op == L"agent-status" || op == L"agent-hooks" || op == L"mail-list" || op == L"mail-save" || op == L"mail-test" ||
+        op == L"mail-delete" || op == L"mail-sync" || op.rfind(L"cw-", 0) == 0 || op.rfind(L"memclean-", 0) == 0 ||
+        op.rfind(L"ime-", 0) == 0 || op.rfind(L"ai-", 0) == 0 || op.rfind(L"quick-drop-", 0) == 0 ||
+        op.rfind(L"wallpaper-", 0) == 0 || op.rfind(L"stage-", 0) == 0) {
+        if (!onIslandRpc)
+            return Reply(L"error", L"island rpc unavailable");
+        return Narrow(onIslandRpc(op, o));
     }
     if (std::optional<std::string> reply = HandlePick(op, o))
         return *reply;

@@ -69,6 +69,10 @@ parsed = BarSettings.FromJson(JsonNode.Parse("""{"genieMinimize":true}""")!.AsOb
 Require(!new BarSettings().GenieMinimize && parsed.GenieMinimize &&
         BarSettings.FromJson(parsed.ToJson(), new()).GenieMinimize && !new BarSettings().SameAs(parsed),
     "The genie effect must be off by default, survive a round trip and mark the settings dirty.");
+var stageGenieOff = BarSettings.FromJson(JsonNode.Parse("""{"stageGenieEffect":false}""")!.AsObject(), new());
+Require(new BarSettings().StageGenieEffect && !stageGenieOff.StageGenieEffect &&
+        !BarSettings.FromJson(stageGenieOff.ToJson(), new()).StageGenieEffect && !new BarSettings().SameAs(stageGenieOff),
+    "Stage Manager Genie effect must default on, survive a round trip and mark the settings dirty.");
 var visibleOff = BarSettings.FromJson(JsonNode.Parse("""{"barReserve":false,"barFullscreenHide":false}""")!.AsObject(), new());
 Require(new BarSettings().BarReserve && new BarSettings().BarFullscreenHide && !visibleOff.BarReserve && !visibleOff.BarFullscreenHide &&
         BarSettings.FromJson(visibleOff.ToJson(), new()) is { BarReserve: false, BarFullscreenHide: false } && !new BarSettings().SameAs(visibleOff),
@@ -1597,6 +1601,13 @@ finally
             "Folder preset must pick existing filesystem folders without FOS_NODEREFERENCELINKS.");
         Require(NativeFileDialog.FiltersFor(NativeFileDialogPreset.Folder).Length == 0,
             "Folder preset must not specify file extension filters.");
+
+        var audioFlags = NativeFileDialog.OptionsFor(NativeFileDialogPreset.Audio);
+        Require(audioFlags.HasFlag(NativeFileDialogOptions.AllowMultiselect | NativeFileDialogOptions.FileMustExist),
+            "Audio preset must allow multiselect of existing files.");
+        var audioFilters = NativeFileDialog.FiltersFor(NativeFileDialogPreset.Audio);
+        Require(audioFilters.Length == 1 && audioFilters[0].Spec.Contains("*.ogg") && audioFilters[0].Spec.Contains("*.flac"),
+            "Audio preset filter must include .ogg and .flac.");
 
         Require(NativeFileDialog.IsCancelledHResult(unchecked((int)0x800704C7)),
             "ERROR_CANCELLED HRESULT (0x800704C7) must be recognized as cancellation.");

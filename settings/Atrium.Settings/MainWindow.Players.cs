@@ -77,8 +77,7 @@ public sealed partial class MainWindow
             Text = vm.Title,
             Style = (Style)Application.Current.Resources["RowTitleStyle"],
             VerticalAlignment = VerticalAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            TextWrapping = TextWrapping.NoWrap,
+            TextWrapping = TextWrapping.Wrap,
         };
         Grid.SetColumn(name, 1);
         Grid.SetColumn(sw, 2);

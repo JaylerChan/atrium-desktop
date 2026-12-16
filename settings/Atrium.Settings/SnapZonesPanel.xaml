@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Atrium.Settings.SnapZonesPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Atrium.Settings">
+
+    <StackPanel Spacing="14">
+        <StackPanel Spacing="2" Margin="4,0,0,0">
+            <TextBlock Text="Multi-window snap zones (Shift + Drag)" Style="{StaticResource SectionStyle}" Margin="0" />
+            <TextBlock Text="Normal dragging stays completely free. Hold Shift while dragging any window to show snap zones; hover dividers to span multiple zones, or scroll the wheel to switch layouts."
+                       Style="{StaticResource FootnoteStyle}" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <Border Style="{StaticResource GroupStyle}">
+            <StackPanel>
+                <local:ToggleTile x:Name="SnapEnabledSwitch"
+                                  Title="Enable Shift + Drag snap zones"
+                                  SwitchName="Enable Shift + Drag snap zones"
+                                  Note="Only activates while holding Shift during a window drag; avoids Menu Bar, Dock, and Stage Manager strip."
+                                  Toggled="OnSnapEnabledToggled" Flat="True" />
+                <Rectangle Height="1" Margin="14,0,14,0" Fill="{ThemeResource SeparatorBrush}" />
+                <local:ToggleTile x:Name="SuppressSystemSnapSwitch"
+                                  Title="Replace system edge snap"
+                                  SwitchName="Replace system edge snap"
+                                  Note="Disables Windows edge auto-snap and Snap Assist so dragging stays free; Win+Arrow and Snap Layouts remain available. Turn off to restore Windows edge snap."
+                                  Toggled="OnSuppressSystemSnapToggled" Flat="True" />
+                <Rectangle Height="1" Margin="14,0,14,0" Fill="{ThemeResource SeparatorBrush}" />
+                <StackPanel Style="{StaticResource FlatRowStyle}" Spacing="6">
+                    <Grid>
+                        <TextBlock Text="Zone spacing" Style="{StaticResource RowTitleStyle}" />
+                        <TextBlock x:Name="GapValueText" Style="{StaticResource ValueStyle}" HorizontalAlignment="Right" />
+                    </Grid>
+                    <Slider x:Name="GapSlider" Style="{StaticResource SliderStyle}" Minimum="0" Maximum="32" StepFrequency="2"
+                            ValueChanged="OnGapSliderChanged" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <StackPanel Spacing="8">
+            <Grid Margin="4,0,0,0">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Layouts" Style="{StaticResource RowTitleStyle}" />
+                    <TextBlock Text="Click a layout to make it active. Scroll the mouse wheel during Shift + Drag to cycle."
+                               Style="{StaticResource FootnoteStyle}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Grid>
+            <local:ResponsiveGrid x:Name="LayoutsGrid" MinCellWidth="168" Gap="10" />
+        </StackPanel>
+
+        <Border Style="{StaticResource GroupStyle}" Padding="16">
+            <StackPanel Spacing="12">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="Custom grid editor" Style="{StaticResource RowTitleStyle}" />
+                        <TextBlock Text="Click a zone to select it, drag internal dividers to resize, or split and merge zones below."
+                                   Style="{StaticResource FootnoteStyle}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Button x:Name="SplitVertBtn" Content="Split vertically" Click="OnSplitVertClicked" />
+                        <Button x:Name="SplitHorizBtn" Content="Split horizontally" Click="OnSplitHorizClicked" />
+                        <Button x:Name="MergeBtn" Content="Merge adjacent" Click="OnMergeAdjacentClicked" />
+                        <Button x:Name="DeleteZoneBtn" Content="Delete zone" Click="OnDeleteZoneClicked" />
+                        <Button x:Name="ResetEditorBtn" Content="Reset" Click="OnResetEditorClicked" />
+                    </StackPanel>
+                </Grid>
+
+                <Border CornerRadius="16" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeBrush}"
+                        Background="{ThemeResource PageBrush}" Height="240" Padding="10">
+                    <Canvas x:Name="EditorCanvas"
+                            Background="Transparent"
+                            SizeChanged="OnEditorCanvasSizeChanged"
+                            PointerPressed="OnEditorPointerPressed"
+                            PointerMoved="OnEditorPointerMoved"
+                            PointerReleased="OnEditorPointerReleased"
+                            PointerCaptureLost="OnEditorPointerCaptureLost" />
+                </Border>
+
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="LayoutNameBox" PlaceholderText="Custom layout name" MaxLength="48" />
+                    <Button x:Name="SaveCustomLayoutBtn" Grid.Column="1" Content="Save as custom layout"
+                            Style="{StaticResource PrimaryButtonStyle}" Click="OnSaveCustomLayoutClicked" />
+                </Grid>
+                <TextBlock x:Name="EditorStatusText" Style="{StaticResource FootnoteStyle}" Visibility="Collapsed" />
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>

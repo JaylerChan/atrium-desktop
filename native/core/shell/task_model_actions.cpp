@@ -23,6 +23,8 @@ namespace atrium {
 namespace {
 
 TaskModel::WindowStep g_minimizing, g_restoring; // SetWindowSteps
+TaskModel::WindowPrepare g_beforeActivateWindow;  // SetBeforeActivateWindow
+TaskModel::ExePrepare g_beforeLaunchExe;          // SetBeforeLaunchExe
 
 constexpr UINT_PTR kRestoreTimerId = 0xA702;
 constexpr UINT kRestorePollMs = 50, kRestoreWaitMs = 2000;
@@ -43,6 +45,8 @@ struct ComScope {
 
 void TaskModel::Impl::Launch(const std::wstring& key)
 {
+    if (auto mit = meta.find(key); mit != meta.end() && g_beforeLaunchExe && !mit->second.source.exePath.empty())
+        g_beforeLaunchExe(mit->second.source.exePath);
     const TaskItem* task = Find(key);
     if (task && !task->multipleWindows) {
         for (HWND window : task->windows)
@@ -101,6 +105,8 @@ std::optional<detail::LaunchPlan> TaskModel::Impl::PlanFor(const std::wstring& k
 
 void TaskModel::Impl::Minimize(HWND h)
 {
+    if (g_beforeActivateWindow)
+        g_beforeActivateWindow(h, true);
     if (!g_minimizing || !g_minimizing(h, [h] { detail::SendTaskSysCommand(h, SC_MINIMIZE); }))
         detail::SendTaskSysCommand(h, SC_MINIMIZE);
 }
@@ -110,6 +116,8 @@ void TaskModel::Impl::BringToFront(HWND h, bool allowStep)
     // A closed-to-tray window must be restored by its app, not by the task switcher.
     if (!IsWindowVisible(h))
         return;
+    if (g_beforeActivateWindow)
+        g_beforeActivateWindow(h, allowStep);
     if (allowStep && IsIconic(h) && g_restoring && g_restoring(h, [h] { Raise(h); }))
         return;
     Raise(h);
@@ -358,6 +366,10 @@ void TaskModel::SetWindowSteps(WindowStep minimizing, WindowStep restoring)
     g_minimizing = std::move(minimizing);
     g_restoring = std::move(restoring);
 }
+
+void TaskModel::SetBeforeActivateWindow(WindowPrepare prepare) { g_beforeActivateWindow = std::move(prepare); }
+
+void TaskModel::SetBeforeLaunchExe(ExePrepare prepare) { g_beforeLaunchExe = std::move(prepare); }
 
 bool TaskModel::CloseWindow(HWND window)
 {

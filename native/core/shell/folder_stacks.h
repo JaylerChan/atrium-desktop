@@ -49,12 +49,17 @@ public:
     void SetFolders(std::vector<std::wstring> folders, std::vector<std::wstring> files, int iconPx);
     std::vector<StackFolder> Snapshot() const;
     void OpenFolder(const std::wstring& path, bool forceNewWindow = false, bool isFile = false);
+    void MoveFilesToFolder(const std::wstring& destFolder, const std::vector<std::wstring>& files);
 
 private:
     struct OpenJob {
         std::wstring path;
         bool forceNewWindow = false;
         bool isFile = false;
+    };
+    struct MoveJob {
+        std::wstring destFolder;
+        std::vector<std::wstring> files;
     };
 
     void Worker();
@@ -71,6 +76,7 @@ private:
     uint64_t resolvedGen_ = 0;
     bool stop_ = false;
     std::deque<OpenJob> openJobs_;
+    std::deque<MoveJob> moveJobs_;
     std::vector<StackFolder> snapshot_;
     std::thread thread_;
 };
